@@ -1,0 +1,34 @@
+{
+  "$schema": "../../../schemas/memory-guardian-policy.schema.json",
+  "version": 1,
+  "rules": {
+    "heap-inflation": "error",
+    "memory-swell": "hint",
+    "memory-swell.list-arg": "off",
+    "memory-swell.unbounded-queue": "warning",
+    "policy.no-raw-sql": "info"
+  },
+  "suppression": {
+    "require_reason": true,
+    "forbid": ["heap-inflation", "policy.requests-timeout"]
+  },
+  "names": {
+    "blocking_calls": ["mycorp.http.fetch_page"],
+    "unbounded_queues": ["mycorp.queues.WorkQueue"]
+  },
+  "disallowed_calls": [
+    {
+      "id": "no-fetch-all",
+      "call": "mycorp.db.fetch_all",
+      "message": "Use mycorp.db.iter_rows() and process {rows} as they arrive.",
+      "level": "error"
+    },
+    {"id": "no-raw-sql", "call": "mycorp.db.raw", "level": "error"},
+    {"id": "switched-off", "call": "mycorp.db.legacy", "level": "off"},
+    {"id": "no-lru", "call": "functools.lru_cache", "level": "info"}
+  ],
+  "required_arguments": [
+    {"id": "requests-timeout", "call": "requests.get", "arguments": ["timeout"], "level": "error"},
+    {"id": "page-size", "call": "mycorp.db.query", "arguments": ["limit", "offset"], "message": "Page every query."}
+  ]
+}

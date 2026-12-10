@@ -190,8 +190,8 @@ class StaticRegressions(unittest.TestCase):
         self.assertEqual({code: (data["schema_version"], data["evidence"]["strength"], data["fix_safety"],
                                  data["confidence"], data["status"])
                           for code, data in payloads.items()},
-                         {"heap-inflation": (2, "syntactic", "manual", "static", "potential"),
-                          "memory-swell.list-once": (2, "structural", "maybe-incorrect", "static", "potential")})
+                         {"heap-inflation": (3, "syntactic", "manual", "static", "potential"),
+                          "memory-swell.list-once": (3, "structural", "maybe-incorrect", "static", "potential")})
 
     def test_structure_advice_names_a_concrete_alternative(self):
         concrete = {

@@ -2,30 +2,54 @@
 from __future__ import annotations
 
 import ast
+import re
 
 from lsprotocol import types as lsp
 
 from .index import index_file
 from .list_once import _list_once
 from .messages import render
+from .policy import EMPTY, MARKER as SUPPRESS, SEVERITY, Policy
 from .positions import _range, _scopes, prefix, scope_label
 from .tables import DEFAULT_TRAITS, RULE_TRAITS
 from .visitor import Visitor
 
 SOURCE = "Python Memory Guardian"
-SUPPRESS = "memory-guardian: ignore"
+# The line ends that `ast` counts. str.splitlines also splits on form feed, vertical tab, U+2028
+# and others, which moved every later line: ranges and suppression comments were read one line off.
+_LINE_END = re.compile(r"\r\n|\r|\n")
 
 
-def analyze(source: str, uri: str = "file:///untitled.py",
-            facts: dict | None = None) -> list[lsp.Diagnostic] | None:
-    """Diagnostics for `source`, or None if it does not parse (mid-typing)."""
+def split_lines(source: str) -> list[str]:
+    """`source` as the lines that `ast` line numbers index (never empty)."""
+    return _LINE_END.split(source)
+
+
+def analyze(source: str, uri: str = "file:///untitled.py", facts: dict | None = None,
+            policy: Policy | None = None) -> list[lsp.Diagnostic] | None:
+    """Diagnostics for `source`, or None if it does not parse (mid-typing) or nests too deeply.
+    `policy` is the project policy that applies to this document (rules/policy.py); None means none."""
+    # An expression that chains hundreds of operators or calls (generated code) is deeper than the
+    # interpreter lets `ast` or the visitor recurse. That file is skipped, as the Rust server skips a
+    # tree deeper than its MAX_DEPTH; neither server stops.
+    if source.startswith("\ufeff"):
+        # A byte order mark that a client left in the text (VS Code removes it). `ast` refuses the
+        # character; a form feed is white space to `ast` and one column wide, as the mark is.
+        source = "\f" + source[1:]
     try:
         tree = ast.parse(source)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError):   # ValueError: a null character
         return None
-    facts = facts or {}
-    lines = source.splitlines() or [""]
-    v = Visitor(index_file(tree), facts, tree)
+    try:
+        return _analyze(tree, source, uri, facts or {}, policy or EMPTY)
+    except RecursionError:
+        return None
+
+
+def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Policy) -> list[lsp.Diagnostic]:
+    levelled = bool(policy.levels or policy.declared)
+    lines = split_lines(source)
+    v = Visitor(index_file(tree), facts, tree, policy)
     v.visit(tree)
     v.out.extend(_list_once(tree, v.parents))
     scopes = _scopes(tree)
@@ -34,8 +58,20 @@ def analyze(source: str, uri: str = "file:///untitled.py",
     for fd in v.out:
         rng = _range(lines, fd.node, fd.span)
         key = (rng.start.line, rng.start.character, fd.key)
-        if key in seen or SUPPRESS in lines[rng.start.line]:
+        if key in seen:
             continue
+        # The level: the policy's when it names this code or its group, else the rule's own.
+        severity, level_source, rejected = fd.severity, "default", ""
+        if levelled and (level := policy.level(fd.key)) is not None:
+            if level == "off":
+                continue
+            severity, level_source = lsp.DiagnosticSeverity(SEVERITY[level]), "policy"
+        # A suppression comment on the finding's line: applied, or refused by the policy with a
+        # sentence that says why, or about other codes.
+        if SUPPRESS in lines[rng.start.line]:
+            rejected = policy.suppressed(fd.key, lines[rng.start.line])
+            if rejected is True:
+                continue
         seen.add(key)
         related = [lsp.DiagnosticRelatedInformation(
             location=lsp.Location(uri=uri, range=_range(lines, n)), message=m)
@@ -44,10 +80,11 @@ def analyze(source: str, uri: str = "file:///untitled.py",
         head = prefix(scope_label(scopes, start), fd.subject)
         strength, fix_safety = RULE_TRAITS.get(fd.key, DEFAULT_TRAITS)
         diags.append(lsp.Diagnostic(
-            range=rng, message=head + render(fd.key, facts, fd.local), severity=fd.severity,
-            source=SOURCE, code=fd.key, related_information=related,
-            data={"schema_version": 2, "analysis": "static", "category": fd.key,
-                  "severity": int(fd.severity), "status": "potential", "confidence": "static",
+            range=rng, severity=severity, source=SOURCE, code=fd.key, related_information=related,
+            message=head + (render(fd.key, facts, fd.local) if fd.text is None else fd.text) + rejected,
+            data={"schema_version": 3, "analysis": "static", "category": fd.key,
+                  "severity": int(severity), "level_source": level_source,
+                  "status": "potential", "confidence": "static",
                   "fix_safety": fix_safety,
                   "workload": None, "impact": None, "trace_artifact": None,
                   "availability": {"workload": "unavailable", "impact": "unavailable",

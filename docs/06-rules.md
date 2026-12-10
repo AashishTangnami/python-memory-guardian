@@ -20,6 +20,10 @@ To silence one finding, put `# memory-guardian: ignore` on its line:
 rows = cur.fetchall()  # memory-guardian: ignore
 ```
 
+To silence only some rules on that line, name their codes or groups and, if you want, give the reason: `# memory-guardian: ignore[heap-inflation] the table has 20 rows`.
+
+A [project policy](08-project-policy.md) (`.memory-guardian.json`) can change the level of every rule on this page or turn it off, require a reason in these comments, and add rules for calls in your own code. The severities below are the defaults.
+
 ## Rules
 
 The diagnostic code is the key in `src/python/messages.json`. Both language servers (Python and Rust) report the same codes with the same text.

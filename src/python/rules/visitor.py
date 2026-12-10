@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from lsprotocol import types as lsp
 
 from .index import FileIndex, _cycle_edge, bound_names, scoped_index
+from .policy import EMPTY, Policy
 from .syntax import (
     _is_listish, _is_strish, _object_dtype, _occurrences, dotted, in_nested_scope, qualname,
     scope_nodes, stored_into,
@@ -29,6 +30,7 @@ class Finding:
     span: tuple[int, int, int] | None = None
     related: list[tuple[ast.AST, str]] = field(default_factory=list)
     subject: str | None = None      # the variable / callable the finding is about
+    text: str | None = None         # a declared policy rule carries its own message text
 
 
 def _file_open(node: ast.Call, q: str, idx: FileIndex) -> bool:
@@ -66,8 +68,8 @@ def _names_fork(call: ast.Call) -> bool:
 
 
 class Visitor(ast.NodeVisitor):
-    def __init__(self, idx: FileIndex, facts: dict, tree: ast.Module):
-        self.idx, self.facts = idx, facts
+    def __init__(self, idx: FileIndex, facts: dict, tree: ast.Module, policy: Policy = EMPTY):
+        self.idx, self.facts, self.policy = idx, facts, policy
         self.parents = {child: parent for parent in ast.walk(tree)
                         for child in ast.iter_child_nodes(parent)}
         self.out: list[Finding] = []
@@ -133,9 +135,16 @@ class Visitor(ast.NodeVisitor):
         self.class_parent = None
 
     def _visit_func(self, node, is_async: bool):
+        # Decorators, parameter annotations and defaults belong to the enclosing scope. The
+        # decorators come before the cache check, as in the Rust server, so two findings that
+        # start at the same decorator are published in the same order by both.
+        for expr in node.decorator_list:
+            self.visit(expr)
         self._check_cache_decorators(node)
-        # Defaults and decorators execute in the enclosing scope.
-        for expr in node.decorator_list + node.args.defaults + [x for x in node.args.kw_defaults if x]:
+        a = node.args
+        params = a.posonlyargs + a.args + [a.vararg] + a.kwonlyargs + [a.kwarg]
+        for expr in [p.annotation for p in params if p and p.annotation] + a.defaults + [
+                x for x in a.kw_defaults if x]:
             self.visit(expr)
         saved = self._state()
         self._enter_scope(node, self.class_parent or saved)
@@ -332,12 +341,28 @@ class Visitor(ast.NodeVisitor):
             self.add(node, "memory-swell.concat-loop", W, {"call": f"{q}()", "name": name},
                      subject=name)
 
+    # ---- project policy: calls the project does not allow, and arguments it requires
+    def _check_declared(self, node: ast.Call, q: str) -> None:
+        """Declared rules whose `call` is this callee, in policy order (disallowed, then required).
+        Only keyword arguments count as passed; a `**mapping` may pass any of them."""
+        for rule in self.policy.by_call.get(q, ()):
+            if not rule.arguments:
+                self.add(node.func, rule.code, W, text=rule.text())
+            elif all(k.arg is not None for k in node.keywords):
+                given = {k.arg for k in node.keywords}
+                missing = [name for name in rule.arguments if name not in given]
+                if missing:
+                    self.add(node.func, rule.code, W, text=rule.text(missing))
+
     # ---- calls
     def visit_Call(self, node):
         f = node.func
         q = self.q(f) or ""
+        policy = self.policy
+        if policy.by_call:
+            self._check_declared(node, q)
         self._check_cache_call(node, q)
-        if q in QUEUE_CTORS and _maxsize_zero(node):
+        if (q in QUEUE_CTORS or q in policy.unbounded_queues) and _maxsize_zero(node):
             self.add(node, "memory-swell.unbounded-queue", I, {"call": f"{q}()"})
         if q in START_METHOD_CALLS and _names_fork(node):
             self.add(node, "memory-swell.fork-start-method", I, {"call": q})
@@ -397,7 +422,7 @@ class Visitor(ast.NodeVisitor):
                 span = (f.end_lineno, f.end_col_offset - len(f.attr), f.end_col_offset)
             self.add(f, "pointer-chasing", W, span=span, subject=dotted(f))
         # stall: blocking call in async def
-        if self.async_stack[-1] and q in BLOCKING_CALLS:
+        if self.async_stack[-1] and (q in BLOCKING_CALLS or q in policy.blocking_calls):
             self.add(f, "single-thread-stall.async-blocking", W, {"call": f"{q}()"})
         # threads: threading.Thread(target=fn)
         if q in THREAD_CTORS:

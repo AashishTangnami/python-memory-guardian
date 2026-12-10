@@ -15,11 +15,54 @@ This guide is for working on the extension, its Python and Rust language servers
 
 The example under `examples/containerized-app/` has a Dev Container configuration. This checkout has no root `.devcontainer/` or `.vscode/` (launch or tasks) folder; set up the tools above on your machine. To run the Linux CI jobs in Docker instead, see [Run the Linux CI jobs in Docker](#run-the-linux-ci-jobs-in-docker).
 
-## Install and build
+## One command
 
 ```bash
 git clone <repo-url> python-memory-guardian
 cd python-memory-guardian
+./dev.sh          # Linux, macOS, and Git Bash or WSL on Windows
+dev.cmd           # Windows Command Prompt; in PowerShell type .\dev.cmd
+```
+
+Run the one for your system. Both files start the same script, so they do the same steps and take the same options; `npm run dev` starts it too. The command needs Node.js, Python and the VS Code `code` command; it uses `uv` once to bundle the Python packages, and Rust if it is installed. It does every step of this guide in order and skips a step that is up to date:
+
+1. It prints the tools it found and stops with the reason if one is missing.
+2. It installs the npm packages (`npm ci`) and the bundled Python packages (`npm run vendor:python`) when they are missing or do not match `package-lock.json` or `requirements.txt`.
+3. It builds the Rust server and puts it in `bin/`, then compiles and bundles the client.
+4. It opens a VS Code development window that runs this checkout as the extension, on the folder `tests/fixtures/static`.
+5. It stays in the terminal and rebuilds when a TypeScript or Rust source file, or `messages.json`, changes. Press Ctrl+C to stop it.
+
+`npm run dev` in the steps and tables of this guide means this command, however you start it.
+
+After a change, tell the development window to load it:
+
+| You changed | It is rebuilt | Then, in the development window |
+|---|---|---|
+| TypeScript in `src/typescript` | yes, in about a second | run **Developer: Reload Window** |
+| Python in `src/python` | nothing to build | run **Python Memory Guardian: Restart Server** |
+| Rust in `src/rust`, or `messages.json` | yes, in about a minute | run **Python Memory Guardian: Restart Server** (the setting `pythonMemoryGuardian.backend` selects the Rust server) |
+
+| Command (`dev.cmd` takes the same arguments) | Effect |
+|---|---|
+| `./dev.sh` | set up, build, open the development window, rebuild on change |
+| `./dev.sh path/to/project` | the same, with your own folder in the development window |
+| `./dev.sh --check` | set up and build, then run the format check, the linters and every test suite, print one result line per suite and exit with status 1 if one failed. It skips Ruff when Ruff is not installed, and the Rust checks when Rust is not installed, and says so |
+| `./dev.sh --no-window` | build and rebuild on change, without a window |
+| `./dev.sh --no-watch` | build, open the window and stop |
+| `./dev.sh --fresh` | run the set-up steps again, also the ones that are up to date |
+| `./dev.sh --dry-run` | print the commands and run nothing |
+
+With npm, put `--` before the arguments: `npm run dev -- --no-window`; `npm run dev:check` is `./dev.sh --check`.
+
+Without Rust the command still works: the Python server needs no build, and the script says that the Rust server was skipped. `PMG_PYTHON` selects the Python, and `PMG_CODE_CLI` the VS Code command.
+
+[dev.sh](../dev.sh) and [dev.cmd](../dev.cmd) only check that Node.js is present and start [scripts/dev.js](../scripts/dev.js), which holds the steps; the build itself needs Node.js on every system. `dev.sh` and the script were run on macOS. `dev.cmd`, and the script on Windows and Linux, were not run.
+
+The rest of this guide describes the same steps one at a time.
+
+## Install and build
+
+```bash
 npm ci                           # exact dependency versions from package-lock.json
 npm run vendor:python            # bundles the pinned packages from requirements.txt into src/python/libs/
 npm run compile                  # type-check src/typescript -> out/ (used by tests), bundle -> dist/extension.js (what VS Code runs)
@@ -42,11 +85,11 @@ mkdir -p bin && cp src/rust/target/release/guardian-server bin/
 # Windows: copy src\rust\target\release\guardian-server.exe bin\
 ```
 
-The extension loads the server from `bin/`; nothing copies it there automatically. Copy it if you want a locally run extension to use `pythonMemoryGuardian.backend: "rust"`.
+The extension loads the server from `bin/`. `npm run dev` copies it there after each build; `npm run build:rust` alone does not. Copy it if you want a locally run extension to use `pythonMemoryGuardian.backend: "rust"`.
 
 ## Run a development build
 
-There is no ready-made F5 launch configuration. After compiling, launch an Extension Development Host from a shell with VS Code's `code` command:
+`npm run dev` ([One command](#one-command)) opens the development window for you. By hand: there is no ready-made F5 launch configuration, so after compiling, launch an Extension Development Host from a shell with VS Code's `code` command:
 
 ```bash
 code --extensionDevelopmentPath=. tests/fixtures/static
@@ -78,12 +121,14 @@ npm test            # compile, parity, then all runtime tests
 
 | Command | What it checks |
 |---|---|
-| `npm run test:parity` | the Python and Rust servers produce **identical** diagnostics over real LSP, on every rule fixture × 4 interpreter profiles, with explicit `# expect:` markers. This npm command builds Rust first; a build failure stops the comparison |
+| `npm run test:parity` | the Python and Rust servers produce **identical** diagnostics over real LSP, on every rule fixture × 4 interpreter profiles, with explicit `# expect:` markers. It then runs the source shape checks (`shape_checks`): every rule fixture again with a pair of parentheses around each expression, where both servers must find what the plain file gave, and short texts with carriage-return line ends, a byte order mark, a null character and expressions of up to 5,000 chained parts, where a server that cannot analyse a document must still answer for the next one. Then it runs the [project policy](08-project-policy.md) checks (`policy_checks`) on each server and compares the two: the levels, rejected suppressions and messages that `policy_cases.py` states in its `# next:` comments, which policy file applies to a document, and the exact text of the message for an invalid policy. This npm command builds Rust first; a build failure stops the comparison. `python tests/static/parity_test.py --policy-only python` (or `rust`) runs only the policy checks on one server |
+| `node scripts/py.js tests/static/policy_test.py` | the Python side of the project policy without a server: every problem string of `policy_invalid.policy.json` in order, the suppression-comment parser, levels, declared rules and name lists through `analyze`, selection by folder, that the editor schema lists exactly the rule codes and groups and that its starter snippet loads without a problem, and `pmg_check.py` (exit status 0, 1 and 2, text and JSON output, the result line, the current folder as the default path, nearest policy file, `--policy`, `--fail-on`, a file that is nested too deeply, and the same output from a copy of `src/python` that has no `libs` folder, run with `python -S`). It does not need the Rust binary |
 | `node scripts/py.js tests/profiler/profiler_regression_test.py` | profiler regressions with scripted samples: attribution, snapshots and their budgets, bookkeeping, timeline stacks, source hashes, one-function tracing |
 | `node scripts/py.js tests/profiler/profiler_test.py` | profiler accuracy on workloads with known answers: time classification, leak detection, holder naming, routine snapshot budget (10% cap; peak-capture snapshots have their own budgets) |
 | `node tests/client/test_model.js` | editor-side logic: staleness, hot/cold rules, labels, messages, validation. Uses the profiles written by the profiler tests, so run it after them. Transient-memory label assertions use explicit peak values because sampling can miss short-lived buffers; measured retention checks still use the actual profile |
 | `node tests/client/test_report.js`, `test_compare.js`, `test_summary.js` | report models, run comparison, and the run summary against its schema |
 | `node tests/client/test_editor_events.js`, `test_extension_lifecycle.js`, `test_report_entry.js`, `test_run_options.js` | editor events, lifecycle, the JSON-tab entry and Profile Current File options, with a simulated VS Code |
+| `node tests/client/test_policy.js` | the policy files the client sends to the server (workspace roots, parent folders and searched files; folder URI, shown path, the 1 MB limit, an unreadable file skipped, the search timeout), the file and folder events that restart the server, the one later read that finds a file changed before the watcher ran, the structure of the editor schema, and that a profile does not change a level set by the policy while it still adjusts a default one, also after a refresh |
 | `node tests/client/test_container.js` | container path mapping, plus a simulated container run through an exec prefix |
 | `node tests/client/test_staging.js` | writes into `.pmg/`: stale profiler files removed, user files kept, symbolic links, hard links and pipes at a helper's path replaced and never followed or read (the pipe case runs in a child process with a timeout, so a regression fails instead of hanging), a linked `.pmg` refused, `writeFileAtomic` replacing a link at its target |
 | `node tests/client/test_pmg_writes.js` | the callers use those helpers: a profile run (host mode), a baseline save and the `summary.json` write each refuse a linked `.pmg` and replace a link planted at the target name; it also checks that **Profile Current File** runs without an arguments prompt and the with-arguments command asks, passes them, and cancels on Escape |
@@ -112,13 +157,26 @@ The Python and Rust servers must produce the same diagnostic code, range, severi
 
 1. Add or edit its wording in `src/python/messages.json`. Use a `sized` variant (with `{placeholders}` from `probe.py`) and a `neutral` variant.
 2. Implement the detection in `src/python/rules/` (Python `ast`), usually in `visitor.py`.
-3. Mirror it in the module of the same name in `src/rust/src/` (tree-sitter). To check node shapes, install the optional development tools (see [Install and build](#install-and-build)) and print the parse tree; don't guess them.
+3. Mirror it in the module of the same name in `src/rust/src/` (tree-sitter). To check node shapes, install the optional development tools (see [Install and build](#install-and-build)) and print the parse tree; don't guess them. Read a child with `field` or `call_args` and a parent with `outer` (all in `syntax.rs`), not with `child_by_field_name` or `Node::parent`: tree-sitter keeps a node for every pair of redundant parentheses, `ast` has none, and these helpers step over it. The parity test runs each fixture again with every expression in parentheses and fails on a rule that misses one.
 4. Add the code to `RULE_TRAITS` in `src/python/rules/tables.py` and `src/rust/src/tables.rs` with its evidence strength and fix safety (see the [rules reference](06-rules.md#evidence-strength-and-fix-safety)); `static_regression_test.py` fails if a code is missing or the two tables differ.
 5. Add positive **and** negative cases to a fixture in `tests/fixtures/static/`, marked with `# expect: <code>`.
 6. Run `npm run build:rust && PMG_REQUIRE_RUST=1 npm run test:parity`. Both servers must produce the same output.
-7. Run `npm run lint:python`. The fixtures are only parsed, never run, so the tests pass on a case that reads a name before it is assigned (`total = total + x` with no earlier `total`), but Ruff rejects it as an undefined name and `npm run lint` fails on every CI runner. Pass such a name in as a function parameter. Ruff also reports an `except ... as exc` name used inside a lambda or nested function, because Python unbinds it when the handler ends; when that use is the case under test, mark the line `# noqa: F821`.
+7. Add the code, and its group if it is new, to the `rules` properties in `schemas/memory-guardian-policy.schema.json`, so that the editor offers it in a [project policy](08-project-policy.md) file. The servers accept the new code in a policy without this step, because they read the codes from `messages.json`; `policy_test.py` fails if the schema's list and the codes differ.
+8. Run `npm run lint:python`. The fixtures are only parsed, never run, so the tests pass on a case that reads a name before it is assigned (`total = total + x` with no earlier `total`), but Ruff rejects it as an undefined name and `npm run lint` fails on every CI runner. Pass such a name in as a function parameter. Ruff also reports an `except ... as exc` name used inside a lambda or nested function, because Python unbinds it when the handler ends; when that use is the case under test, mark the line `# noqa: F821`.
 
 The [rules reference](06-rules.md) lists the current codes. Runtime profiling lives separately in `src/python/pmg_profile.py` and `src/python/pmg_profiler/`.
+
+## Change the project policy format
+
+The [project policy](08-project-policy.md) is loaded twice: by `src/python/rules/policy.py` and by `src/rust/src/policy.rs`. Both must accept the same files, report the same problems in the same order with the same text, and apply the same result. A change to the format needs all of these:
+
+1. Both loaders (`load`), and where the value is used: `analyze` for levels and suppression, the visitors' call hook for name lists and declared rules.
+2. Text that a finding shows goes in the `_policy` entry of `src/python/messages.json`, not in either server. Problem strings are written in both loaders; the parity test compares them.
+3. `schemas/memory-guardian-policy.schema.json`, which gives completion and checks in the editor. Its top level rejects unknown keys, as the loaders do.
+4. The fixtures in `tests/fixtures/static/`: `policy_cases.py` with `policy_cases.policy.json` (a `# next: code level` comment states what the following line reports), and `policy_invalid.policy.json` with the expected problems in `policy_invalid.problems.json`.
+5. `docs/08-project-policy.md`.
+
+Two differences between the JSON parsers are closed on the Python side: `_strict` in `policy.py` rejects what `serde_json` rejects (a lone surrogate escape, a number outside the float range, more than 127 levels of nesting). Trimming in suppression comments is spaces and tabs only in both servers, because Python and Rust disagree on what else is white space.
 
 ## Project layout
 
@@ -148,6 +206,7 @@ The [rules reference](06-rules.md) lists the current codes. Runtime profiling li
 │   │   ├── messages.json          Messages shared by both servers
 │   │   ├── probe.py               Interpreter probe (standalone)
 │   │   ├── pmg_profile.py         Profiler entry point: the documented CLI path
+│   │   ├── pmg_check.py           Static check from a terminal, under the project policy
 │   │   ├── pmg_diagnostics.py     Public helper that users import
 │   │   ├── pmg_profiler/          The runtime profiler (standard library only)
 │   │   └── _vendor.py             Loads bundled server dependencies
@@ -160,6 +219,7 @@ The [rules reference](06-rules.md) lists the current codes. Runtime profiling li
 │   ├── packaging/                 VSIX content test
 │   ├── acceptance/                Acceptance suite and overhead measurement
 │   └── fixtures/                  Rule fixtures and profiler, acceptance and static workloads
+├── schemas/                        JSON schema of the project policy file, for the editor
 ├── package.json                    Extension manifest and npm scripts
 └── requirements.txt                Version-pinned runtime dependencies, bundled for users
 ```
@@ -233,7 +293,7 @@ docker compose run --rm --build runtime-py39    # also runtime-py313, runtime-py
 | `acceptance` | `pmg-ci:acceptance` | 3.13 (official image) | `acceptance.sh` |
 
 - The job scripts in `scripts/ci/` hold the steps. `runtime.sh` runs lint, compile, parity, each command of the `test:runtime` and `test:guard` npm scripts as its own step (read from `package.json`, so the list is kept in one place), then the package check. `acceptance.sh` runs the `--gate regression` acceptance suite, then the overhead measurement, which does not block. `lib.sh` runs every step even after a failure, prints a pass/FAIL list at the end, and exits 1 if a required step failed.
-- The `Dockerfile` builds from the repository root, and `/.dockerignore` sends only the dependency manifests. `.vscodeignore` keeps both files out of the VSIX, and `package_test.py` fails if they leak into it. Editing code never rebuilds an image; changing `package-lock.json` or a `requirements*.txt` does. Node is the latest release of major 22, as `setup-node` with `node-version: '22'` (`vsce` needs 22.12 or later).
+- The `Dockerfile` builds from the repository root, and `/.dockerignore` sends only the dependency manifests. `.vscodeignore` is an allow-list, so neither file is in the VSIX, and `package_test.py` fails on any file outside that list. Editing code never rebuilds an image; changing `package-lock.json` or a `requirements*.txt` does. Node is the latest release of major 22, as `setup-node` with `node-version: '22'` (`vsce` needs 22.12 or later).
 - `scripts/ci/entrypoint.sh` lays a clean tree from the read-only checkout over the installed dependencies: tracked and new files with your uncommitted edits, but nothing git ignores. Like a CI checkout, the tree has no `tests/profiler/out/` or Rust build, so failures that local build output hides also show here (for example `workload.py` writing into the ignored `tests/profiler/out/`).
 - Evidence (`guardian.vsix`, `tests/profiler/out/`, acceptance reports) is copied to `.validation/ci/<service>/`.
 - Run one service at a time: the profiler and memory-guard tests depend on timing and memory, so parallel jobs on one Docker VM interfere. Give the VM at least 4 GB of memory; each image takes about 3 GB of disk.

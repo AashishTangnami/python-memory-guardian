@@ -1,0 +1,424 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Python Memory Guardian project policy",
+  "description": "Project policy for the Python Memory Guardian static analyzer (.memory-guardian.json). It applies to every Python file in its folder and below, unless a nearer policy file exists. Entries with a problem are ignored and reported; the others still apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "defaultSnippets": [
+    {
+      "label": "Starter policy",
+      "description": "One rule level, a reason for every suppression comment, and one rule of your own. Change the values to fit the project.",
+      "body": {
+        "version": 1,
+        "rules": {
+          "${1:heap-inflation}": "${2:error}"
+        },
+        "suppression": {
+          "require_reason": true
+        },
+        "required_arguments": [
+          {
+            "id": "${3:requests-timeout}",
+            "call": "${4:requests.get}",
+            "arguments": ["${5:timeout}"]
+          }
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional. Names a JSON schema for editors; the analyzer does not read it."
+    },
+    "version": {
+      "const": 1,
+      "description": "Format version of this file. The only version is 1."
+    },
+    "rules": {
+      "type": "object",
+      "description": "Level per rule code or rule group. A code wins over its group. A rule that is not named keeps its built-in level.",
+      "properties": {
+        "cyclic-reference": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `cyclic-reference`.",
+          "markdownDescription": "Level for the rule `cyclic-reference`."
+        },
+        "frame-retention": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `frame-retention.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `frame-retention.*` rule, unless a rule is named itself."
+        },
+        "frame-retention.stored-exception": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `frame-retention.stored-exception`.",
+          "markdownDescription": "Level for the rule `frame-retention.stored-exception`."
+        },
+        "gc-cycle-risk": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `gc-cycle-risk`.",
+          "markdownDescription": "Level for the rule `gc-cycle-risk`."
+        },
+        "heap-inflation": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `heap-inflation`.",
+          "markdownDescription": "Level for the rule `heap-inflation`."
+        },
+        "memory-swell": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `memory-swell.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `memory-swell.*` rule, unless a rule is named itself."
+        },
+        "memory-swell.concat-loop": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.concat-loop`.",
+          "markdownDescription": "Level for the rule `memory-swell.concat-loop`."
+        },
+        "memory-swell.deepcopy-loop": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.deepcopy-loop`.",
+          "markdownDescription": "Level for the rule `memory-swell.deepcopy-loop`."
+        },
+        "memory-swell.fork-start-method": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.fork-start-method`.",
+          "markdownDescription": "Level for the rule `memory-swell.fork-start-method`."
+        },
+        "memory-swell.list-arg": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.list-arg`.",
+          "markdownDescription": "Level for the rule `memory-swell.list-arg`."
+        },
+        "memory-swell.list-copy": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.list-copy`.",
+          "markdownDescription": "Level for the rule `memory-swell.list-copy`."
+        },
+        "memory-swell.list-extend-loop": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.list-extend-loop`.",
+          "markdownDescription": "Level for the rule `memory-swell.list-extend-loop`."
+        },
+        "memory-swell.list-once": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.list-once`.",
+          "markdownDescription": "Level for the rule `memory-swell.list-once`."
+        },
+        "memory-swell.method-cache": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.method-cache`.",
+          "markdownDescription": "Level for the rule `memory-swell.method-cache`."
+        },
+        "memory-swell.recompile-loop": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.recompile-loop`.",
+          "markdownDescription": "Level for the rule `memory-swell.recompile-loop`."
+        },
+        "memory-swell.setdefault-loop": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.setdefault-loop`.",
+          "markdownDescription": "Level for the rule `memory-swell.setdefault-loop`."
+        },
+        "memory-swell.unbounded-cache": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.unbounded-cache`.",
+          "markdownDescription": "Level for the rule `memory-swell.unbounded-cache`."
+        },
+        "memory-swell.unbounded-queue": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.unbounded-queue`.",
+          "markdownDescription": "Level for the rule `memory-swell.unbounded-queue`."
+        },
+        "pointer-chasing": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `pointer-chasing`.",
+          "markdownDescription": "Level for the rule `pointer-chasing`."
+        },
+        "policy": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every rule this file declares (`policy.<id>`), unless that rule is named itself.",
+          "markdownDescription": "Level for every rule this file declares (`policy.<id>`), unless that rule is named itself."
+        },
+        "ram-fragmentation": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `ram-fragmentation.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `ram-fragmentation.*` rule, unless a rule is named itself."
+        },
+        "ram-fragmentation.append": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `ram-fragmentation.append`.",
+          "markdownDescription": "Level for the rule `ram-fragmentation.append`."
+        },
+        "ram-fragmentation.no-slots": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `ram-fragmentation.no-slots`.",
+          "markdownDescription": "Level for the rule `ram-fragmentation.no-slots`."
+        },
+        "resource-leak": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `resource-leak.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `resource-leak.*` rule, unless a rule is named itself."
+        },
+        "resource-leak.file-handle": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `resource-leak.file-handle`.",
+          "markdownDescription": "Level for the rule `resource-leak.file-handle`."
+        },
+        "single-thread-stall": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `single-thread-stall.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `single-thread-stall.*` rule, unless a rule is named itself."
+        },
+        "single-thread-stall.async-blocking": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `single-thread-stall.async-blocking`.",
+          "markdownDescription": "Level for the rule `single-thread-stall.async-blocking`."
+        },
+        "single-thread-stall.cpu-thread": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `single-thread-stall.cpu-thread`.",
+          "markdownDescription": "Level for the rule `single-thread-stall.cpu-thread`."
+        },
+        "single-thread-stall.list-membership": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `single-thread-stall.list-membership`.",
+          "markdownDescription": "Level for the rule `single-thread-stall.list-membership`."
+        },
+        "task-retention": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `task-retention.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `task-retention.*` rule, unless a rule is named itself."
+        },
+        "task-retention.asyncio-task": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `task-retention.asyncio-task`.",
+          "markdownDescription": "Level for the rule `task-retention.asyncio-task`."
+        },
+        "text-inflation": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `text-inflation.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `text-inflation.*` rule, unless a rule is named itself."
+        },
+        "text-inflation.concat": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `text-inflation.concat`.",
+          "markdownDescription": "Level for the rule `text-inflation.concat`."
+        },
+        "text-inflation.whole-file": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `text-inflation.whole-file`.",
+          "markdownDescription": "Level for the rule `text-inflation.whole-file`."
+        }
+      },
+      "patternProperties": {
+        "^policy\\.[a-z0-9][a-z0-9-]*$": {
+          "$ref": "#/definitions/level",
+          "description": "Level for a rule this file declares in `disallowed_calls` or `required_arguments`, named `policy.<id>`.",
+          "markdownDescription": "Level for a rule this file declares in `disallowed_calls` or `required_arguments`, named `policy.<id>`."
+        }
+      },
+      "additionalProperties": false
+    },
+    "suppression": {
+      "type": "object",
+      "description": "What a `# memory-guardian: ignore` comment may do in this project.",
+      "markdownDescription": "What a `# memory-guardian: ignore` comment may do in this project.",
+      "additionalProperties": false,
+      "properties": {
+        "require_reason": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, a comment suppresses a finding only if a reason follows it: `# memory-guardian: ignore[heap-inflation] the cursor returns one row`.",
+          "markdownDescription": "When true, a comment suppresses a finding only if a reason follows it: `# memory-guardian: ignore[heap-inflation] the cursor returns one row`."
+        },
+        "forbid": {
+          "type": "array",
+          "description": "Rule codes or groups whose findings a comment cannot suppress.",
+          "items": {
+            "description": "A rule code, a rule group, or a declared rule (`policy.<id>`).",
+            "markdownDescription": "A rule code, a rule group, or a declared rule (`policy.<id>`).",
+            "anyOf": [
+              {
+                "enum": [
+                  "cyclic-reference",
+                  "frame-retention",
+                  "frame-retention.stored-exception",
+                  "gc-cycle-risk",
+                  "heap-inflation",
+                  "memory-swell",
+                  "memory-swell.concat-loop",
+                  "memory-swell.deepcopy-loop",
+                  "memory-swell.fork-start-method",
+                  "memory-swell.list-arg",
+                  "memory-swell.list-copy",
+                  "memory-swell.list-extend-loop",
+                  "memory-swell.list-once",
+                  "memory-swell.method-cache",
+                  "memory-swell.recompile-loop",
+                  "memory-swell.setdefault-loop",
+                  "memory-swell.unbounded-cache",
+                  "memory-swell.unbounded-queue",
+                  "pointer-chasing",
+                  "policy",
+                  "ram-fragmentation",
+                  "ram-fragmentation.append",
+                  "ram-fragmentation.no-slots",
+                  "resource-leak",
+                  "resource-leak.file-handle",
+                  "single-thread-stall",
+                  "single-thread-stall.async-blocking",
+                  "single-thread-stall.cpu-thread",
+                  "single-thread-stall.list-membership",
+                  "task-retention",
+                  "task-retention.asyncio-task",
+                  "text-inflation",
+                  "text-inflation.concat",
+                  "text-inflation.whole-file"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^policy\\.[a-z0-9][a-z0-9-]*$"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "names": {
+      "type": "object",
+      "description": "Names from this project that built-in rules treat like the ones they already know.",
+      "additionalProperties": false,
+      "properties": {
+        "blocking_calls": {
+          "type": "array",
+          "description": "Functions that block the calling thread. `single-thread-stall.async-blocking` reports them inside `async def`.",
+          "markdownDescription": "Functions that block the calling thread. `single-thread-stall.async-blocking` reports them inside `async def`.",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+            "description": "Full dotted name, for example `mycorp.http.fetch_page`.",
+            "markdownDescription": "Full dotted name, for example `mycorp.http.fetch_page`."
+          }
+        },
+        "unbounded_queues": {
+          "type": "array",
+          "description": "Queue classes with no size limit unless `maxsize` is passed. `memory-swell.unbounded-queue` reports calls that create one without a limit.",
+          "markdownDescription": "Queue classes with no size limit unless `maxsize` is passed. `memory-swell.unbounded-queue` reports calls that create one without a limit.",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+            "description": "Full dotted name, for example `mycorp.queues.WorkQueue`.",
+            "markdownDescription": "Full dotted name, for example `mycorp.queues.WorkQueue`."
+          }
+        }
+      }
+    },
+    "disallowed_calls": {
+      "type": "array",
+      "description": "Functions this project does not allow. Every call is reported.",
+      "items": {
+        "type": "object",
+        "description": "One disallowed function.",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "call"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "description": "Name of this rule: lowercase letters, digits and hyphens. Findings carry the code `policy.<id>`. An id can be used once in the file.",
+            "markdownDescription": "Name of this rule: lowercase letters, digits and hyphens. Findings carry the code `policy.<id>`. An id can be used once in the file."
+          },
+          "call": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+            "description": "Full dotted name of the function, after imports and aliases are resolved, for example `requests.get`. A method on an object (`session.get`) does not match.",
+            "markdownDescription": "Full dotted name of the function, after imports and aliases are resolved, for example `requests.get`. A method on an object (`session.get`) does not match."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Text shown with the finding, used as written. Without it a default sentence names the call."
+          },
+          "level": {
+            "$ref": "#/definitions/level",
+            "description": "Level of this rule's findings. Default: `warning`. An entry for `policy.<id>` or `policy` in `rules` takes precedence.",
+            "markdownDescription": "Level of this rule's findings. Default: `warning`. An entry for `policy.<id>` or `policy` in `rules` takes precedence."
+          }
+        }
+      }
+    },
+    "required_arguments": {
+      "type": "array",
+      "description": "Functions that must be called with certain keyword arguments. A call that passes `**mapping` is not reported; positional arguments do not count.",
+      "markdownDescription": "Functions that must be called with certain keyword arguments. A call that passes `**mapping` is not reported; positional arguments do not count.",
+      "items": {
+        "type": "object",
+        "description": "One function and the keyword arguments every call must pass.",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "call",
+          "arguments"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "description": "Name of this rule: lowercase letters, digits and hyphens. Findings carry the code `policy.<id>`. An id can be used once in the file.",
+            "markdownDescription": "Name of this rule: lowercase letters, digits and hyphens. Findings carry the code `policy.<id>`. An id can be used once in the file."
+          },
+          "call": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+            "description": "Full dotted name of the function, after imports and aliases are resolved, for example `requests.get`. A method on an object (`session.get`) does not match.",
+            "markdownDescription": "Full dotted name of the function, after imports and aliases are resolved, for example `requests.get`. A method on an object (`session.get`) does not match."
+          },
+          "arguments": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Keyword arguments every call must pass, for example `[\"timeout\"]`.",
+            "markdownDescription": "Keyword arguments every call must pass, for example `[\"timeout\"]`.",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "description": "An argument name."
+            }
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Text shown with the finding, used as written. Without it a default sentence names the call."
+          },
+          "level": {
+            "$ref": "#/definitions/level",
+            "description": "Level of this rule's findings. Default: `warning`. An entry for `policy.<id>` or `policy` in `rules` takes precedence.",
+            "markdownDescription": "Level of this rule's findings. Default: `warning`. An entry for `policy.<id>` or `policy` in `rules` takes precedence."
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "level": {
+      "type": "string",
+      "enum": [
+        "off",
+        "hint",
+        "info",
+        "warning",
+        "error"
+      ],
+      "enumDescriptions": [
+        "The finding is not reported.",
+        "Shown as a hint.",
+        "Shown as information.",
+        "Shown as a warning.",
+        "Shown as an error."
+      ]
+    }
+  }
+}

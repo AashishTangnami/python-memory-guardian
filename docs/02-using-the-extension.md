@@ -20,6 +20,8 @@ The interpreter probe measures details such as object sizes and GIL state, and w
 
 Open a Python file to receive warnings while editing and on save. The [rules reference](06-rules.md) lists every code, what triggers it, and how to silence one finding (`# memory-guardian: ignore` on its line). A warning describes a likely cost in a syntax pattern; profile to see whether it costs anything in your program.
 
+To set the level of a rule for a whole repository, turn a rule off, or add rules for calls in your own code, add a [project policy](08-project-policy.md) file. The editor applies it to every Python file below it and applies a change when you save the file.
+
 ## Profile a script
 
 To practice, profile one of the scripts in [`examples/profiling-workloads/`](../examples/profiling-workloads/), which compare memory-heavy and lighter ways to do the same job.
@@ -109,6 +111,7 @@ Run **Toggle Profile Overlay** to hide or show labels, and **Clear Profile** to 
 
 - A **hot** line (at least 5% of sampled runtime, at least 50 MB retained at the peak snapshot, or suspected growing retention; see `hotShare` and `hotMB`) is raised one severity level. A measured hotspot does not change a static prediction into a confirmed issue. Process RSS, native residuals and legacy sampled allocation growth do not determine source memory heat.
 - A **cold** line is lowered to a hint, but only if it sits outside every function that was sampled. A line can run between samples, so "no samples" alone is never treated as cheap.
+- A finding whose level a [project policy](08-project-policy.md#levels) set keeps that level. The measured evidence is still added to its message.
 - If you **edit a file** after profiling it, its profile is ignored for that file (the status bar shows *PMG profile stale — re-run*), because line numbers would be wrong. Undoing the edit restores it. Re-run the profile after changing code.
 
 ## Run summary

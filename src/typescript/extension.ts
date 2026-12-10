@@ -18,6 +18,7 @@
 import * as vscode from "vscode";
 import { clientDiagnostics, prepareClient, restartClient, stopClient } from "./language/client";
 import { containerConfig, interpreter } from "./language/interpreter";
+import { watchPolicies } from "./language/policy";
 import { ProfileView } from "./profiling/controller";
 
 let profileView: ProfileView | undefined;
@@ -41,6 +42,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         profileView?.settingsChanged();
       }
     }),
+    // The servers receive the policy files at startup, so a created, changed or deleted
+    // .memory-guardian.json needs a restart. Restarts stay serialized in restartClient.
+    watchPolicies(() => void restartClient(ctx), output),
   );
   await restartClient(ctx);
 }

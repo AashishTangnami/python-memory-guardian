@@ -90,6 +90,38 @@ PMG has two language servers with the same rules:
 
 The setting `pythonMemoryGuardian.backend` selects the server. Both servers use the same message file, `src/python/messages.json`. A parity test sends the same files to both servers. The test fails if one server gives a different code, range, severity or message.
 
+The two parsers do not give the same tree for the same text. The Rust server adjusts three items, so that it reads the text as the Python server does:
+
+- **Parentheses.** tree-sitter keeps a node for each pair of parentheses that has no effect. `ast` does not. The Rust server ignores these nodes.
+- **Line ends.** A carriage return without a line feed is a line end for `ast`. tree-sitter does not accept it as a line end. The Rust server changes it to a line feed before the parse.
+- **Depth.** Each server calls itself one time for each level of the syntax tree. The Rust server does not analyze a tree that has more than 400 levels, and its threads have a stack of 16 MB. The Python server stops at the recursion limit of its interpreter, which is near that depth. A file that is too deep gets no warnings. The server continues to operate.
+
+### 4.4 Project policy
+
+A project can have a policy file, `.memory-guardian.json`. The [project policy guide](08-project-policy.md) gives its format.
+
+1. At start, the client finds each policy file in the workspace folders.
+2. The client gives the text of each file to the server, together with the folder of the file.
+3. For each Python file, the server uses the policy of the nearest folder above that file.
+4. The server runs its rules, then it applies the policy to each finding.
+
+A policy can do four things:
+
+- It can set the level of a rule or a group of rules, or stop the rule.
+- It can limit suppression comments. It can make a reason necessary, and it can prevent the suppression of a rule.
+- It can add names from the project to two rules: calls that block, and queue classes that have no size limit.
+- It can declare rules for calls: a call that the project does not permit, or a call that must pass specified keyword arguments.
+
+The server applies levels and suppression after the rules run. Thus these two parts cannot change what a rule finds. The server examines the name lists and the declared rules at each call in the source.
+
+Each warning tells the client the source of its level: the default, or the policy. A profile does not change a level that the policy set.
+
+If an entry in a policy file is incorrect, the server ignores that entry and shows a message that lists each problem. The other entries stay in effect. A policy file cannot stop the server.
+
+A policy changes only how the server treats the syntax of one file. It cannot give the server data about types or about other files.
+
+The command `pmg_check.py` runs the same analysis from a terminal and sets an exit status. It uses the code of the Python server. It needs only Python: if the bundled packages are absent, the command uses small records in their place. Without a path, it examines the current folder. Its last line gives the result.
+
 ## 5. Runtime profiler
 
 ### 5.1 How a profile starts
@@ -313,6 +345,7 @@ Display limits:
 Other limits:
 
 - The tests use only CPython. PMG has no tests on other Python interpreters.
+- A file gets no static warnings if one of its expressions has more than approximately 400 levels. Only generated code has such expressions, for example 500 values that one expression adds.
 - Before Python 3.11, code objects do not have qualified names. Then the profiler gets names such as `Service.handle` from the source file.
 - The profiler runs a script file. It does not run `python -m module` directly. Use a small script that starts your module.
 - `docker stop` sends the signal SIGTERM. The profiler does not catch this signal. Thus a profile is lost when a container stops this way. Stop the program with Ctrl+C (SIGINT) to keep the profile.
@@ -327,6 +360,8 @@ Other limits:
 |---|---|
 | Parity test | The Python and Rust servers give the same warnings on all test files |
 | Rule fixtures | Each rule gives a warning where it must, and no warning where it must not |
+| Source shape tests | Both servers give the same warnings when each expression is in parentheses, with each type of line end, and for a very deep expression. A file that a server cannot analyze does not stop the server |
+| Policy tests | Both servers apply a policy file the same way and report the same problems. The check command gives the correct exit status, with and without the bundled packages |
 | Profiler tests with known answers | Time types, leak detection, holders, memory per line |
 | Scripted sampler tests | Exact values from a sampler that gets prepared clock and memory values, not real clock time |
 | Model tests | The report, the comparison and the summary calculate the correct values from known profiles |
@@ -334,7 +369,7 @@ Other limits:
 | Editor tests | With a simulated VS Code: keystrokes, summary writes, profile deletion |
 | Container test | A simulated container with path mappings |
 
-Run all tests with `npm test`. The tests of the language server's bundled packages ran on Python 3.9, 3.10, 3.12, 3.13 and 3.14. The profiler tests ran on Python 3.9, 3.12 and 3.13. There is no automatic test in a real VS Code window. For container tests, see [container setup](03-container-setup.md#troubleshooting).
+Run all tests with `npm test`. The tests of the language server's bundled packages ran on Python 3.9, 3.10, 3.12, 3.13 and 3.14. The profiler tests ran on Python 3.9, 3.12 and 3.13. There is no automatic test in a real VS Code window. The project policy ran one time in a real window (VS Code 1.146 on macOS, both servers), with a script that is not in the repository. For container tests, see [container setup](03-container-setup.md#troubleshooting).
 
 **Comparison with Scalene 2.3.0.** One computer, the same workloads with known results (`tests/fixtures/profiler/`):
 

@@ -1,4 +1,5 @@
 //! Pass 2: the visitor, the counterpart of src/python/rules/visitor.py.
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use tower_lsp::lsp_types::DiagnosticSeverity;
@@ -6,6 +7,7 @@ use tree_sitter::{Node, Point};
 
 use crate::index::*;
 use crate::messages::*;
+use crate::policy::{Declared, Level, Policy};
 use crate::positions::*;
 use crate::syntax::*;
 use crate::tables::*;
@@ -40,12 +42,15 @@ fn names_fork(args: &[Node], kws: &[Node], src: &[u8]) -> bool {
 pub(crate) struct Finding {
     pub(crate) start: Point,
     pub(crate) end: Point,
-    pub(crate) key: &'static str,
+    /// A built-in code, or `policy.<id>` for a rule the project policy declares.
+    pub(crate) key: Cow<'static, str>,
     pub(crate) sev: DiagnosticSeverity,
     pub(crate) local: Vec<(&'static str, String)>,
     pub(crate) related: Vec<(Point, Point, String)>,
     pub(crate) scope: Option<String>,
     pub(crate) subject: Option<String>,
+    /// The message of a declared rule; built-in codes render theirs from messages.json.
+    pub(crate) text: Option<String>,
 }
 
 #[derive(Clone)]
@@ -62,6 +67,7 @@ pub(crate) struct Visitor<'t, 's> {
     pub(crate) src: &'s [u8],
     pub(crate) idx: Index<'t>,
     pub(crate) facts: &'s Facts,
+    pub(crate) policy: &'s Policy,
     pub(crate) out: Vec<Finding>,
     pub(crate) loop_depth: usize,
     pub(crate) async_stack: Vec<bool>,
@@ -108,8 +114,44 @@ impl<'t, 's> Visitor<'t, 's> {
     fn add_s(&mut self, n: Node, key: &'static str, sev: DiagnosticSeverity,
              local: Vec<(&'static str, String)>, subject: Option<String>) {
         let scope = scope_label(n, self.src);
-        self.out.push(Finding { start: n.start_position(), end: n.end_position(), key, sev, local,
-            related: vec![], scope, subject });
+        self.out.push(Finding { start: n.start_position(), end: n.end_position(), key: key.into(), sev, local,
+            related: vec![], scope, subject, text: None });
+    }
+
+    /// A finding of a rule that the project policy declares, on the callee expression `f`. `default` is
+    /// the `_policy` text used when the rule has no message; `arguments` fills its `{arguments}`.
+    fn add_declared(&mut self, f: Node, rule: &Declared, default: &str, arguments: &str) {
+        let key = format!("policy.{}", rule.id);
+        let level = self.policy.level(&key).or(rule.level).unwrap_or(Level::Warning);
+        let Some(sev) = level.severity() else { return }; // off
+        let body = rule.message.clone().unwrap_or_else(|| {
+            policy_text(default).replace("{call}", &rule.call).replace("{arguments}", arguments)
+        });
+        self.out.push(Finding { start: f.start_position(), end: f.end_position(), key: key.into(), sev,
+            local: vec![], related: vec![], scope: scope_label(f, self.src), subject: None,
+            text: Some(policy_text("head").replace("{id}", &rule.id) + &body) });
+    }
+
+    /// Rules declared by the project policy (= rules/visitor.py `_check_declared`): calls that are not
+    /// allowed, then calls that must pass named arguments. Only keyword arguments count, and a call with
+    /// a `**mapping` argument may pass any of them.
+    fn check_declared(&mut self, f: Node, q: &str, args: &[Node], kws: &[Node]) {
+        let policy = self.policy;
+        for rule in policy.disallowed.iter().filter(|r| r.call == q) {
+            self.add_declared(f, rule, "disallowed-call", "");
+        }
+        for rule in policy.required.iter().filter(|r| r.call == q) {
+            if args.iter().any(|a| a.kind() == "dictionary_splat") {
+                continue;
+            }
+            let missing: Vec<String> = rule.arguments.iter()
+                .filter(|name| !kws.iter().any(|k| field(*k, "name").is_some_and(|n| txt(n, self.src) == name.as_str())))
+                .map(|name| format!("`{name}=`"))
+                .collect();
+            if !missing.is_empty() {
+                self.add_declared(f, rule, "required-arguments", &missing.join(", "));
+            }
+        }
     }
 
     fn q(&self, n: Node) -> String {
@@ -177,7 +219,7 @@ impl<'t, 's> Visitor<'t, 's> {
                     let it = unwrap(it);
                     let loop_var = field(n, "left").and_then(|l| dotted(l, src));
                     let list_call = it.kind() == "call"
-                        && field(it, "function").is_some_and(|f| f.kind() == "identifier" && txt(f, src) == "list")
+                        && callee(it).is_some_and(|f| f.kind() == "identifier" && txt(f, src) == "list")
                         && !call_args(it).0.is_empty();
                     if list_call {
                         self.add_s(it, "memory-swell.list-copy", W, vec![("call", "list(...)".into())], loop_var);
@@ -203,6 +245,14 @@ impl<'t, 's> Visitor<'t, 's> {
                 self.children(n);
                 self.loop_depth -= 1;
             }
+            "assignment" if field(n, "type").is_some() => {
+                // An annotated assignment (= ast.AnnAssign, which rules/visitor.py visits generically):
+                // target, annotation, then value. The annotation is an expression that runs, so a call in
+                // it is checked like any other; `x: T` with no value has no `right`.
+                for f in ["left", "type", "right"] {
+                    if let Some(c) = field(n, f) { self.visit(c); }
+                }
+            }
             "assignment" => {
                 if let Some(r) = field(n, "right") { self.visit(r); }
                 if let (Some(l), Some(r), None) = (field(n, "left"), field(n, "right"), field(n, "type")) {
@@ -212,7 +262,7 @@ impl<'t, 's> Visitor<'t, 's> {
                         if is_listish(r, src) { self.list_names.insert(name.clone()); } else { self.list_names.remove(&name); }
                         let r = unwrap(r);
                         if r.kind() == "call"
-                            && field(r, "function").is_some_and(|f| EXECUTOR_CTORS.contains(&self.q(f).as_str()))
+                            && callee(r).is_some_and(|f| EXECUTOR_CTORS.contains(&self.q(f).as_str()))
                         {
                             self.executors.insert(name.clone());
                         } else {
@@ -227,10 +277,10 @@ impl<'t, 's> Visitor<'t, 's> {
             }
             "with_item" => {
                 if let Some(v) = field(n, "value").filter(|v| v.kind() == "as_pattern") {
-                    let call = v.named_child(0).filter(|c| c.kind() == "call");
+                    let call = v.named_child(0).map(unwrap).filter(|c| c.kind() == "call");
                     let alias = field(v, "alias").and_then(|a| a.named_child(0)).filter(|a| a.kind() == "identifier");
                     if let (Some(call), Some(alias)) = (call, alias) {
-                        if field(call, "function").is_some_and(|f| EXECUTOR_CTORS.contains(&self.q(f).as_str())) {
+                        if callee(call).is_some_and(|f| EXECUTOR_CTORS.contains(&self.q(f).as_str())) {
                             self.executors.insert(txt(alias, src).to_string());
                         }
                     }
@@ -334,7 +384,7 @@ impl<'t, 's> Visitor<'t, 's> {
         for d in decorators(def) {
             let unbounded = self.q(d) == "functools.cache"
                 || (d.kind() == "call"
-                    && field(d, "function").is_some_and(|f| self.q(f) == "functools.lru_cache")
+                    && callee(d).is_some_and(|f| self.q(f) == "functools.lru_cache")
                     && {
                         let (args, kws) = call_args(d);
                         maxsize_none(&args, &kws, src)
@@ -355,7 +405,7 @@ impl<'t, 's> Visitor<'t, 's> {
     /// `functools.cache(g)` / `lru_cache(maxsize=None)(g)` (= rules/visitor.py `_check_cache_call`).
     fn check_cache_call(&mut self, n: Node<'t>, q: &str, args: &[Node<'t>], kws: &[Node<'t>]) {
         let src = self.src;
-        let parent = n.parent();
+        let parent = outer(n);
         if parent.is_some_and(|p| p.kind() == "decorator") {
             return; // reported by check_cache_decorators
         }
@@ -366,7 +416,7 @@ impl<'t, 's> Visitor<'t, 's> {
             dotted(args[0], src)
         } else if q == "functools.lru_cache" && maxsize_none(args, kws, src) {
             match parent {
-                Some(p) if p.kind() == "call" && field(p, "function") == Some(n) => {
+                Some(p) if p.kind() == "call" && callee(p) == Some(n) => {
                     call_args(p).0.first().and_then(|a| dotted(*a, src))
                 }
                 Some(p) if p.kind() == "assignment" && field(p, "right") == Some(n) => {
@@ -382,11 +432,13 @@ impl<'t, 's> Visitor<'t, 's> {
 
     fn visit_call(&mut self, n: Node<'t>) {
         let src = self.src;
-        let Some(f) = field(n, "function") else { return };
+        let Some(f) = callee(n) else { return };
         let q = self.q(f);
         let (args, kws) = call_args(n);
+        self.check_declared(f, &q, &args, &kws);
         self.check_cache_call(n, &q, &args, &kws);
-        if QUEUE_CTORS.contains(&q.as_str()) && maxsize_zero(&args, &kws, src) {
+        let queue = QUEUE_CTORS.contains(&q.as_str()) || self.policy.unbounded_queues.contains(&q);
+        if queue && maxsize_zero(&args, &kws, src) {
             self.add(n, "memory-swell.unbounded-queue", I, vec![("call", format!("{q}()"))]);
         }
         if START_METHOD_CALLS.contains(&q.as_str()) && names_fork(&args, &kws, src) {
@@ -403,7 +455,7 @@ impl<'t, 's> Visitor<'t, 's> {
         {
             self.add(n, "memory-swell.recompile-loop", I, vec![]);
         }
-        if q == "asyncio.create_task" && n.parent().is_some_and(|p| p.kind() == "expression_statement") {
+        if q == "asyncio.create_task" && outer(n).is_some_and(|p| p.kind() == "expression_statement") {
             self.add(n, "task-retention.asyncio-task", W, vec![]);
         }
         if file_open(n, f, &q, src, &self.idx.imports) && unmanaged_open(n, src) {
@@ -413,7 +465,7 @@ impl<'t, 's> Visitor<'t, 's> {
             let a = attr_name(f, src);
             if a == "setdefault" && self.loop_depth > 0 && args.len() >= 2
                 && args[1].kind() == "list" && named_children(args[1]).is_empty()
-                && n.parent().is_some_and(|p| p.kind() == "expression_statement")
+                && outer(n).is_some_and(|p| p.kind() == "expression_statement")
             {
                 let subj = field(f, "object").and_then(|o| dotted(o, src));
                 self.add_s(n, "memory-swell.setdefault-loop", I, vec![], subj);
@@ -435,11 +487,11 @@ impl<'t, 's> Visitor<'t, 's> {
                 if ["split", "splitlines", "rsplit"].contains(&a) {
                     let inner = field(f, "object").map(unwrap).filter(|o| o.kind() == "call");
                     let is_read = inner.is_some_and(|c| {
-                        field(c, "function").is_some_and(|cf| attr_name(cf, src) == "read")
+                        callee(c).is_some_and(|cf| attr_name(cf, src) == "read")
                             && call_args(c).0.is_empty()
                     });
                     if is_read {
-                        let subj = inner.and_then(|c| field(c, "function"))
+                        let subj = inner.and_then(|c| callee(c))
                             .and_then(|cf| field(cf, "object")).and_then(|o| dotted(o, src));
                         self.add_s(an, "text-inflation.whole-file", W, vec![("call", format!("read().{a}()"))], subj);
                     }
@@ -449,7 +501,7 @@ impl<'t, 's> Visitor<'t, 's> {
                 let arg = unwrap(args[0]);
                 let container = matches!(arg.kind(), "dictionary" | "tuple" | "list")
                     || (arg.kind() == "call"
-                        && field(arg, "function").is_some_and(|x| x.kind() == "identifier" && txt(x, src) == "dict"));
+                        && callee(arg).is_some_and(|x| x.kind() == "identifier" && txt(x, src) == "dict"));
                 if container {
                     let subj = field(f, "object").and_then(|o| dotted(o, src));
                     self.add_s(arg, "ram-fragmentation.append", W, vec![], subj);
@@ -460,7 +512,7 @@ impl<'t, 's> Visitor<'t, 's> {
                 let is_exec = obj.is_some_and(|o| {
                     (o.kind() == "identifier" && self.executors.contains(txt(o, src)))
                         || (o.kind() == "call"
-                            && field(o, "function").is_some_and(|of| EXECUTOR_CTORS.contains(&self.q(of).as_str())))
+                            && callee(o).is_some_and(|of| EXECUTOR_CTORS.contains(&self.q(of).as_str())))
                 });
                 if is_exec {
                     self.check_thread_target(args[0]);
@@ -475,7 +527,8 @@ impl<'t, 's> Visitor<'t, 's> {
             let at = if f.kind() == "attribute" { field(f, "attribute").unwrap_or(f) } else { f };
             self.add_s(at, "pointer-chasing", W, vec![], dotted(f, src));
         }
-        if *self.async_stack.last().unwrap_or(&false) && BLOCKING_CALLS.contains(&q.as_str()) {
+        let blocking = BLOCKING_CALLS.contains(&q.as_str()) || self.policy.blocking_calls.contains(&q);
+        if *self.async_stack.last().unwrap_or(&false) && blocking {
             self.add(f, "single-thread-stall.async-blocking", W, vec![("call", format!("{q}()"))]);
         }
         if THREAD_CTORS.contains(&q.as_str()) {
@@ -496,16 +549,16 @@ impl<'t, 's> Visitor<'t, 's> {
                     if let Some(edge) = info.cycle_edge {
                         let (es, ee) = (edge.start_position(), edge.end_position());
                         self.out.push(Finding {
-                            start: f.start_position(), end: f.end_position(), key: "cyclic-reference", sev: I,
+                            start: f.start_position(), end: f.end_position(), key: "cyclic-reference".into(), sev: I,
                             local: vec![], related: vec![(es, ee, format!("Cycle edge created here in class {name}"))],
-                            scope: scope_label(f, src), subject: Some(name.clone()),
+                            scope: scope_label(f, src), subject: Some(name.clone()), text: None,
                         });
                         if self.reported_cycles.insert(name.clone()) {
                             self.out.push(Finding {
-                                start: es, end: ee, key: "cyclic-reference", sev: I, local: vec![],
+                                start: es, end: ee, key: "cyclic-reference".into(), sev: I, local: vec![],
                                 related: vec![(f.start_position(), f.end_position(),
                                     format!("{name} is instantiated inside a loop here"))],
-                                scope: scope_label(edge, src), subject: Some(name.clone()),
+                                scope: scope_label(edge, src), subject: Some(name.clone()), text: None,
                             });
                         }
                     }
@@ -528,10 +581,10 @@ impl<'t, 's> Visitor<'t, 's> {
         if let (Some(lp), false, false) = (prof.data_loop, prof.io, prof.native) {
             self.out.push(Finding {
                 start: target.start_position(), end: target.end_position(),
-                key: "single-thread-stall.cpu-thread", sev: I, local: vec![("func", name.clone())],
+                key: "single-thread-stall.cpu-thread".into(), sev: I, local: vec![("func", name.clone())],
                 related: vec![(lp.start_position(), lp.end_position(),
                     format!("{name}() iterates its input in Python here"))],
-                scope: scope_label(target, self.src), subject: Some(name.clone()),
+                scope: scope_label(target, self.src), subject: Some(name.clone()), text: None,
             });
         }
     }

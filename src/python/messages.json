@@ -1,5 +1,12 @@
 {
   "_comment": "Shared by the Python and Rust servers. {placeholders} come from probe.py facts or the finding itself. The 'sized' variant is used only when every placeholder in it is known; otherwise 'neutral' is used. Sources: docs.python.org (whatsnew 3.12, c-api/memory, stdtypes, faq/programming, library/threading, library/asyncio-dev, library/asyncio-task, library/functools, library/copy, library/re, library/gc, library/queue, library/asyncio-queue, library/multiprocessing, library/traceback, reference/compound_stmts (the except clause), howto/free-threading-python), peps.python.org (PEP 393, 623, 683, 703, 779), CPython Misc/NEWS 2.5a1, the pandas.concat and numpy.append API notes.",
+  "_policy": {
+    "head": "Project policy `{id}`: ",
+    "disallowed-call": "{call}() is not allowed in this project.",
+    "required-arguments": "{call}() must pass {arguments}.",
+    "suppression-needs-reason": " Not suppressed: the project policy requires a reason after `ignore`.",
+    "suppression-forbidden": " Not suppressed: the project policy does not allow this rule to be ignored."
+  },
 
   "heap-inflation": {
     "sized": "⚠️ Heap Inflation candidate (CPython {py_version}): fetchall() materializes the remaining result rows at once. Typical boxed cell costs measured on your interpreter: {int_size} B per int, {str_empty} B for an empty str (+1 B per ASCII char), plus {ptr_size} B per tuple slot. These are interpreter probes, not measurements of this query. Use cursor iteration or bounded fetchmany() when one-pass access suffices. For columnar batches, read Arrow or DataFrame chunks instead of row tuples (pandas.read_sql(..., chunksize=N), polars.read_database(..., iter_batches=True), or fetch_record_batch() on an ADBC or DuckDB cursor) if they preserve row order, types, nulls and the required access pattern.",

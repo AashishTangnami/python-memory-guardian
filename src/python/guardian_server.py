@@ -6,6 +6,10 @@ come from probe.py. The VS Code client runs probe.py with the user's
 configured interpreter and passes the result as initializationOptions.profile.
 Because this server itself runs on that same interpreter, it can also probe
 in-process when the client sends nothing.
+
+The client also sends the project's policy files (.memory-guardian.json) as
+initializationOptions.policies; rules/policy.py loads them, and each document is
+analysed under the policy of the nearest folder that holds it.
 """
 from __future__ import annotations
 
@@ -21,8 +25,9 @@ import rules
 
 DEBOUNCE_SECONDS = 0.35
 
-server = LanguageServer("python-memory-guardian", "1.4.2")  # keep in step with package.json
+server = LanguageServer("python-memory-guardian", "1.5.4")  # keep in step with package.json
 FACTS: dict = {}
+POLICIES: list = []          # rules.policy.Entry, one per policy file the client sent
 _pending: dict[str, asyncio.TimerHandle] = {}
 
 
@@ -37,13 +42,26 @@ def on_initialize(ls: LanguageServer, params: lsp.InitializeParams):
         FACTS.update(profile if isinstance(profile, dict) else probe.probe())
     except Exception:  # never fail startup over the probe; messages go neutral
         pass
+    try:
+        POLICIES[:] = rules.policy.from_options(opts.get("policies") if isinstance(opts, dict) else None)
+    except Exception:  # never fail startup over a policy; built-in behaviour applies
+        POLICIES.clear()
+
+
+@server.feature(lsp.INITIALIZED)
+def on_initialized(ls: LanguageServer, params: lsp.InitializedParams):
+    """Report each policy file that has problems once. Its valid entries are in effect."""
+    for entry in POLICIES:
+        if entry.problems:
+            ls.window_show_message(lsp.ShowMessageParams(
+                type=lsp.MessageType.Warning, message=rules.policy.notice(entry)))
 
 
 def _publish(ls: LanguageServer, uri: str) -> None:
     if (h := _pending.pop(uri, None)) is not None:
         h.cancel()
     doc = ls.workspace.get_text_document(uri)
-    diags = rules.analyze(doc.source, uri, FACTS)
+    diags = rules.analyze(doc.source, uri, FACTS, rules.policy.select(POLICIES, uri))
     if diags is None:
         return  # syntax error while typing: keep last good diagnostics
     ls.text_document_publish_diagnostics(

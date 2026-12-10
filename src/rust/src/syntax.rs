@@ -10,8 +10,28 @@ pub(crate) fn txt<'a>(n: Node, src: &'a [u8]) -> &'a str {
     n.utf8_text(src).unwrap_or("")
 }
 
+// CPython's ast has no node for redundant parentheses: `(f)(x)` is `f(x)`, and `x = (g())` is `x = g()`.
+// tree-sitter keeps each pair as a `parenthesized_expression`. So that both servers read the same tree,
+// `field`, `call_args` and `outer` step over these nodes; use them and not `child_by_field_name` or
+// `Node::parent` when the kind or the identity of the node matters.
+
+/// The child in field `f`, without redundant parentheses around it.
 pub(crate) fn field<'t>(n: Node<'t>, f: &str) -> Option<Node<'t>> {
-    n.child_by_field_name(f)
+    n.child_by_field_name(f).map(unwrap)
+}
+
+/// The callee of a call. A finding on the callee of `(f)(x)` sits on `f`.
+pub(crate) fn callee(call: Node) -> Option<Node> {
+    field(call, "function")
+}
+
+/// The nearest ancestor that is not a redundant pair of parentheses (= the ast parent).
+pub(crate) fn outer(n: Node) -> Option<Node> {
+    let mut p = n.parent()?;
+    while p.kind() == "parenthesized_expression" {
+        p = p.parent()?;
+    }
+    Some(p)
 }
 
 /// Strip redundant parentheses, as CPython's ast does.
@@ -48,7 +68,7 @@ pub(crate) fn is_name_ref(n: Node) -> bool {
     if n.kind() != "identifier" {
         return false;
     }
-    match n.parent() {
+    match outer(n) {
         Some(p) if p.kind() == "attribute" => field(p, "attribute").map(|a| a.id()) != Some(n.id()),
         Some(p) if p.kind() == "keyword_argument" => field(p, "name").map(|a| a.id()) != Some(n.id()),
         _ => true,
@@ -68,7 +88,7 @@ pub(crate) fn named_children(n: Node) -> Vec<Node> {
 pub(crate) fn call_args(call: Node) -> (Vec<Node>, Vec<Node>) {
     match field(call, "arguments") {
         Some(a) if a.kind() == "generator_expression" => (vec![a], vec![]),
-        Some(a) => named_children(a).into_iter().partition(|x| x.kind() != "keyword_argument"),
+        Some(a) => named_children(a).into_iter().map(unwrap).partition(|x| x.kind() != "keyword_argument"),
         None => (vec![], vec![]),
     }
 }
@@ -108,7 +128,7 @@ pub(crate) fn is_strish(n: Node, src: &[u8]) -> bool {
     match n.kind() {
         "string" => !is_bytes_literal(n, src),
         "concatenated_string" => n.named_child(0).is_some_and(|s| !is_bytes_literal(s, src)),
-        "call" => field(n, "function").is_some_and(|f| f.kind() == "identifier" && txt(f, src) == "str"),
+        "call" => callee(n).is_some_and(|f| f.kind() == "identifier" && txt(f, src) == "str"),
         "binary_operator" => {
             field(n, "operator").is_some_and(|o| txt(o, src) == "+")
                 && (field(n, "left").is_some_and(|l| is_strish(l, src))
@@ -122,7 +142,7 @@ pub(crate) fn is_listish(n: Node, src: &[u8]) -> bool {
     let n = unwrap(n);
     matches!(n.kind(), "list" | "list_comprehension")
         || (n.kind() == "call"
-            && field(n, "function").is_some_and(|f| f.kind() == "identifier" && txt(f, src) == "list"))
+            && callee(n).is_some_and(|f| f.kind() == "identifier" && txt(f, src) == "list"))
 }
 
 /// Inferred input dtypes are unknown. Require an explicit object dtype.
@@ -144,7 +164,7 @@ pub(crate) fn is_weakref_call(n: Node, src: &[u8]) -> bool {
     if n.kind() != "call" {
         return false;
     }
-    let Some(f) = field(n, "function") else { return false };
+    let Some(f) = callee(n) else { return false };
     let name = match f.kind() {
         "attribute" => attr_name(f, src),
         "identifier" => txt(f, src),
@@ -181,6 +201,7 @@ pub(crate) fn decorators(def: Node) -> Vec<Node> {
             .into_iter()
             .filter(|d| d.kind() == "decorator")
             .filter_map(|d| d.named_child(0))
+            .map(unwrap)
             .collect(),
         _ => vec![],
     }
@@ -214,14 +235,14 @@ pub(crate) fn file_open(n: Node, f: Node, q: &str, src: &[u8], imports: &HashMap
     if ["open", "builtins.open", "io.open"].contains(&q) { return true; }
     if attr_name(f, src) != "open" { return false; }
     field(f, "object").map(unwrap).is_some_and(|o| {
-        o.kind() == "call" && field(o, "function")
+        o.kind() == "call" && callee(o)
             .and_then(|of| qualname(of, src, imports)).as_deref() == Some("pathlib.Path")
     }) && n.kind() == "call"
 }
 
 pub(crate) fn unmanaged_open(n: Node, src: &[u8]) -> bool {
     let mut cur = n;
-    while let Some(parent) = cur.parent() {
+    while let Some(parent) = outer(cur) {
         match parent.kind() {
             "with_item" => return false,
             "argument_list" | "keyword_argument" => return false, // callee may take ownership
@@ -232,12 +253,12 @@ pub(crate) fn unmanaged_open(n: Node, src: &[u8]) -> bool {
                     .map(|l| txt(l, src).to_string()).collect();
                 if !names.is_empty() {
                     let mut scope = parent;
-                    while let Some(p) = scope.parent() {
+                    while let Some(p) = outer(scope) {
                         scope = p;
                         if matches!(scope.kind(), "module" | "function_definition" | "lambda") { break; }
                     }
                     if scope_nodes(scope).into_iter().any(|x| {
-                        x.kind() == "call" && field(x, "function").is_some_and(|f| {
+                        x.kind() == "call" && callee(x).is_some_and(|f| {
                             attr_name(f, src) == "close" && field(f, "object").is_some_and(|o| {
                                 o.kind() == "identifier" && names.iter().any(|name| name == txt(o, src))
                             })
@@ -246,8 +267,7 @@ pub(crate) fn unmanaged_open(n: Node, src: &[u8]) -> bool {
                 }
                 return true;
             }
-            "expression_statement" | "call" | "attribute" | "await" | "subscript"
-                | "parenthesized_expression" | "as_pattern" => {
+            "expression_statement" | "call" | "attribute" | "await" | "subscript" | "as_pattern" => {
                 cur = parent;
             }
             _ => return true,
@@ -278,7 +298,7 @@ pub(crate) fn same(a: Option<Node>, b: Node) -> bool {
 
 /// An identifier that names a variable: not an attribute name (`obj.name`) or a keyword name (`f(name=1)`).
 pub(crate) fn is_variable(n: Node) -> bool {
-    match n.parent() {
+    match outer(n) {
         Some(p) if p.kind() == "attribute" => !same(field(p, "attribute"), n),
         Some(p) if p.kind() == "keyword_argument" => !same(field(p, "name"), n),
         _ => true,
@@ -289,10 +309,10 @@ pub(crate) fn is_variable(n: Node) -> bool {
 /// with/except/match `as`, del, global/nonlocal, parameters, def/class names, and any name in an import.
 pub(crate) fn is_binding(n: Node) -> bool {
     let mut cur = n;
-    while let Some(p) = cur.parent() {
+    while let Some(p) = outer(cur) {
         match p.kind() {
             "pattern_list" | "tuple_pattern" | "list_pattern" | "list_splat_pattern" | "dictionary_splat_pattern"
-            | "tuple" | "list" | "parenthesized_expression" | "as_pattern_target" | "dotted_name" => { cur = p; }
+            | "tuple" | "list" | "as_pattern_target" | "dotted_name" => { cur = p; }
             "assignment" | "augmented_assignment" | "for_statement" | "for_in_clause" => return same(field(p, "left"), cur),
             "named_expression" => return same(field(p, "name"), cur),
             "as_pattern" | "except_clause" => return same(field(p, "alias"), cur),
@@ -344,14 +364,6 @@ pub(crate) fn in_nested_scope(n: Node, root: Node) -> bool {
     false
 }
 
-/// The node with any redundant parentheses around it: the reverse of `unwrap`.
-pub(crate) fn wrapped(mut n: Node) -> Node {
-    while let Some(p) = n.parent().filter(|p| p.kind() == "parenthesized_expression") {
-        n = p;
-    }
-    n
-}
-
 /// An assignment target without redundant parentheses: `(x) = v` parses as a one-element `tuple_pattern`
 /// with no comma, which CPython's ast reads as the plain target `x`.
 pub(crate) fn unwrap_target(mut n: Node) -> Node {
@@ -369,17 +381,16 @@ pub(crate) fn unwrap_target(mut n: Node) -> Node {
 /// The plain (not annotated, not chained) assignment whose whole right side is `value`, = an
 /// `ast.Assign` with one target.
 pub(crate) fn sole_assignment(value: Node) -> Option<Node> {
-    let value = wrapped(value);
-    value.parent().filter(|p| p.kind() == "assignment" && same(field(*p, "right"), value)
-        && field(*p, "type").is_none() && p.parent().filter(|outer| outer.kind() == "assignment").is_none())
+    outer(value).filter(|p| p.kind() == "assignment" && same(field(*p, "right"), value)
+        && field(*p, "type").is_none() && outer(*p).filter(|o| o.kind() == "assignment").is_none())
 }
 
 /// Where the value `n` is kept (= rules/syntax.py `stored_into`): `obj.attr` for `obj.attr = n`, `obj` for
 /// `obj[key] = n` and for `obj.append(n)` (STORE_METHODS). `n` may be one element of a tuple or list display.
 pub(crate) fn stored_into<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
-    let mut value = wrapped(n);
-    if let Some(display) = value.parent().filter(|p| matches!(p.kind(), "tuple" | "list" | "expression_list")) {
-        value = wrapped(display);
+    let mut value = n;
+    if let Some(display) = outer(value).filter(|p| matches!(p.kind(), "tuple" | "list" | "expression_list")) {
+        value = display;
     }
     if let Some(assign) = sole_assignment(value) {
         let target = unwrap_target(field(assign, "left")?);
@@ -389,8 +400,8 @@ pub(crate) fn stored_into<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
             _ => None,
         };
     }
-    let call = value.parent().filter(|p| p.kind() == "argument_list")?.parent().filter(|c| c.kind() == "call")?;
-    let f = unwrap(field(call, "function")?);
+    let call = outer(value).filter(|p| p.kind() == "argument_list")?.parent().filter(|c| c.kind() == "call")?;
+    let f = callee(call)?;
     let (args, kws) = call_args(call);
     if STORE_METHODS.contains(&attr_name(f, src)) && kws.is_empty() && args.len() == 1 && args[0].id() == value.id() {
         return field(f, "object");

@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "disallowed_calls": [
+    {"id": "Bad_ID", "call": "a.b"},
+    {"id": "ok-one", "call": "not a name"},
+    {"id": "ok-two", "call": "pkg.fn", "message": "", "level": "fatal", "extra": 1, "also": 2},
+    "text",
+    {"id": "kept", "call": "pkg.kept"},
+    {"id": "kept", "call": "pkg.again"},
+    {"call": "pkg.no_id"},
+    {"id": "ok-one", "call": "pkg.reuse"}
+  ],
+  "required_arguments": [
+    {"id": "needs-args", "call": "pkg.fn", "arguments": []},
+    {"id": "kept", "call": "pkg.fn", "arguments": ["timeout"]},
+    {"id": "bad-arg", "call": "pkg.fn", "arguments": ["timeout", "not-a-name"]},
+    {"id": "good", "call": "pkg.fn", "arguments": ["timeout"]}
+  ],
+  "names": {
+    "blocking_calls": ["ok.name", 3, "bad name", "trailing."],
+    "unbounded_queues": "x",
+    "other": []
+  },
+  "rules": {
+    "heap-inflation": "loud",
+    "no-such-rule": "off",
+    "policy.kept": "error",
+    "policy.gone": "off",
+    "memory-swell": "info",
+    "pointer-chasing": 2
+  },
+  "suppression": {"require_reason": "yes", "forbid": ["heap-inflation", "nope", 5], "more": 1},
+  "surprise": true
+}

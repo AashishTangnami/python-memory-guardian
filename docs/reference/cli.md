@@ -1,5 +1,7 @@
 # Profiler command line
 
+This page is about the profiler. The command that checks files against the static rules, `pmg_check.py`, is in the [project policy guide](../08-project-policy.md#check-from-the-command-line).
+
 The editor command **Profile Current File** runs `src/python/pmg_profile.py`. You can also run this script from a terminal (keep it beside its `pmg_profiler` folder), for example on a server or in a script. Default modes use the Python standard library; optional allocator capture needs Memray. You do not have to install the extension.
 
 ```

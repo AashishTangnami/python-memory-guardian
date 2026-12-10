@@ -24,7 +24,8 @@ from __future__ import annotations
 
 import _vendor  # noqa: F401  (must come first: puts src/python/libs on sys.path)
 
+from . import policy
 from .analyze import analyze
 from .messages import render
 
-__all__ = ["analyze", "render"]
+__all__ = ["analyze", "policy", "render"]

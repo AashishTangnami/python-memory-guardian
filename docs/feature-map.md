@@ -8,6 +8,7 @@ Use this map to trace a feature from its trigger to its result, implementation a
 |---|---|
 | How the main pieces fit together | [System overview](#system-overview) |
 | Where a static warning comes from, or where to add a rule | [Static diagnostics](#static-diagnostics) |
+| How a `.memory-guardian.json` file changes levels, suppression and rules | [Project policy](#project-policy) |
 | What happens when you profile a script | [Runtime profiling](#runtime-profiling) |
 | Why a profile fails to load or becomes stale | [Profile loading and freshness](#profile-loading-and-freshness) |
 | How line labels, runtime warnings and severity changes work | [Editor annotations and warnings](#editor-annotations-and-warnings) |
@@ -16,6 +17,7 @@ Use this map to trace a feature from its trigger to its result, implementation a
 | Which Python or language server runs | [Interpreter and backend setup](#interpreter-and-backend-setup) |
 | How host and container paths connect | [Container execution](#container-execution) |
 | How resources reach the installed extension | [Build and packaging](#build-and-packaging) |
+| What `npm run dev` sets up, builds and watches | [Development mode](#development-mode) |
 | Which components must change together | [Shared contracts and coordinated changes](#shared-contracts-and-coordinated-changes) |
 
 **Contents:** [Overview](#system-overview) · [Implemented features](#implemented-features) · [Developer reference](#developer-reference) · [Planned capabilities](#planned-incomplete-or-unused-capabilities) · [Verification and limits](#verification-and-limits)
@@ -80,22 +82,25 @@ flowchart TD
 
 | Responsibility | Files and symbols |
 |---|---|
-| Receive events, debounce edits and publish findings | [guardian_server.py](../src/python/guardian_server.py#L60): `did_open`, `did_change`, `did_save`, `did_close`, `_publish`; [lsp.rs](../src/rust/src/lsp.rs#L69): `Backend::did_*`, `publish` |
-| Parse source, build scope indexes and visit patterns | [rules/analyze.py](../src/python/rules/analyze.py#L19): `analyze`; [rules/index.py](../src/python/rules/index.py#L97): `index_file`; [rules/threads.py](../src/python/rules/threads.py#L19): `classify`; [rules/visitor.py](../src/python/rules/visitor.py#L68): `Visitor`; [analyze.rs](../src/rust/src/analyze.rs#L17): `analyze`; [index.rs](../src/rust/src/index.rs#L157): `index_with_imports`; [threads.rs](../src/rust/src/threads.rs#L32): `classify`; [visitor.rs](../src/rust/src/visitor.rs#L125): `Visitor::visit` |
+| Receive events, debounce edits and publish findings | [guardian_server.py](../src/python/guardian_server.py#L78): `did_open`, `did_change`, `did_save`, `did_close`, `_publish`; [lsp.rs](../src/rust/src/lsp.rs#L95): `Backend::did_*`, `publish` |
+| Parse source, build scope indexes and visit patterns | [rules/analyze.py](../src/python/rules/analyze.py#L28): `analyze`; [rules/index.py](../src/python/rules/index.py#L97): `index_file`; [rules/threads.py](../src/python/rules/threads.py#L19): `classify`; [rules/visitor.py](../src/python/rules/visitor.py#L70): `Visitor`; [analyze.rs](../src/rust/src/analyze.rs#L60): `analyze`; [index.rs](../src/rust/src/index.rs#L167): `index_with_imports`; [threads.rs](../src/rust/src/threads.rs#L32): `classify`; [visitor.rs](../src/rust/src/visitor.rs#L167): `Visitor::visit` |
 | Render advice and sized or neutral messages | [messages.json](../src/python/messages.json); `render` in [rules/messages.py](../src/python/rules/messages.py#L15) and [messages.rs](../src/rust/src/messages.rs#L46); `prefix` in [rules/positions.py](../src/python/rules/positions.py#L47) and [positions.rs](../src/rust/src/positions.rs#L46) |
-| Convert ranges and suppress marked findings | [rules/positions.py](../src/python/rules/positions.py#L9): `_utf16`, `_range`; `SUPPRESS` in [rules/analyze.py](../src/python/rules/analyze.py#L16); [positions.rs](../src/rust/src/positions.rs#L8): `to_utf16`, `lsp_range`; `SUPPRESS` in [analyze.rs](../src/rust/src/analyze.rs#L15) |
-| Apply runtime evidence before display | [language/client.ts](../src/typescript/language/client.ts#L27): `startClient` middleware; [profiling/diagnostics.ts](../src/typescript/profiling/diagnostics.ts#L23): `StaticDiagnostics.adjust` |
+| Convert ranges and suppress marked findings | [rules/positions.py](../src/python/rules/positions.py#L9): `_utf16`, `_range`; [positions.rs](../src/rust/src/positions.rs#L8): `to_utf16`, `lsp_range`; the marker and its parser are in the policy modules, see [Project policy](#project-policy) |
+| Apply runtime evidence before display | [language/client.ts](../src/typescript/language/client.ts#L30): `startClient` middleware; [profiling/diagnostics.ts](../src/typescript/profiling/diagnostics.ts#L31): `StaticDiagnostics.adjust` |
 
 **Important branches and limits**
 
 - Open/save analyze immediately; edits debounce for 350 ms. Invalid syntax retains the last good diagnostics; closing publishes an empty list.
+- A source that nests too deeply is treated like invalid syntax: nothing is published and the server goes on. Both analyzers recurse once per tree level. Rust refuses a tree deeper than `MAX_DEPTH` (400) with `deeper_than` in [analyze.rs](../src/rust/src/analyze.rs), which walks with a cursor, and [main.rs](../src/rust/src/main.rs) runs the server and the tokio workers on 16 MB stacks (`STACK_BYTES`), because the default main-thread stack is 1 MB on Windows and 8 MB elsewhere. Without the limit, about 2,600 chained operators ended the Rust process with a stack overflow on macOS. Python stops at the interpreter's recursion limit (measured on 3.13: about 485 chained `+`, about 195 chained calls); `analyze` in [rules/analyze.py](../src/python/rules/analyze.py) catches the `RecursionError`. The two limits are near each other and not equal. tree-sitter also reports an error for more than 63 nested blocks, where CPython accepts 99.
+- Redundant parentheses: CPython's `ast` has no node for them, and tree-sitter keeps a `parenthesized_expression` for each pair. In [syntax.rs](../src/rust/src/syntax.rs), `field`, `call_args`, `decorators` and `outer` (the parent) step over these nodes, so a rule sees `values = (list(produce(n)))`, `(cur.fetchall)()` and `lru_cache(maxsize=(None))` as the Python server does. Before, the Rust server missed 45 findings of the rule fixtures when each callee was in parentheses. Rust code that tests the kind or the identity of a node uses these helpers and not `child_by_field_name` or `Node::parent`.
+- Line ends: `\n`, `\r\n` and a lone `\r`, as `ast` and the LSP position rules count them. Rust rewrites a lone `\r` to `\n` before it parses (`line_ends` in [analyze.rs](../src/rust/src/analyze.rs); same length, so columns do not move), because tree-sitter does not end a line there and reported a syntax error. A text that starts with a byte order mark is analysed by both: Python replaces the mark with a form feed, which `ast` skips and which is one column wide. VS Code sends neither a lone `\r` nor the mark; other LSP clients can.
 - Python uses CPython `ast`, `pygls` and `lsprotocol`. Rust uses `tree-sitter-python` and `tower-lsp`. Parsers, scope indexes, visitors, message rendering, range conversion and suppression are separate implementations.
 - Both use the same [diagnostic message contract](#shared-contracts-and-coordinated-changes). Python reads the JSON at module import; Rust embeds it with `include_str!` at build time and parses it through `OnceLock` on first render. Message changes require a Rust rebuild.
 - Rule context includes import aliases, lexical bindings, loops and known thread targets. No project-wide dataflow analysis is implemented.
-- Each diagnostic's `data` payload (`schema_version` 2, built in `analyze` in both servers) carries the rule's evidence strength (`evidence.strength`) and fix safety (`fix_safety`) beside its severity. Both come from `RULE_TRAITS` in [rules/tables.py](../src/python/rules/tables.py) and [tables.rs](../src/rust/src/tables.rs), keyed by rule code, so the finding structures are unchanged; a missing code falls back to the weaker claim. The extension does not read these values. Parity compares the payload, and `test_every_rule_states_evidence_strength_and_fix_safety` checks that every code has an entry and that the two tables match ([rules reference](06-rules.md#evidence-strength-and-fix-safety)).
+- Each diagnostic's `data` payload (`schema_version` 3, built in `analyze` in both servers) carries the rule's evidence strength (`evidence.strength`) and fix safety (`fix_safety`) beside its severity, and `level_source`: `default`, or `policy` when the [project policy](#project-policy) set the level. Both come from `RULE_TRAITS` in [rules/tables.py](../src/python/rules/tables.py) and [tables.rs](../src/rust/src/tables.rs), keyed by rule code, a missing code, which includes every declared `policy.<id>` code, falls back to the weaker claim. The extension reads only `level_source` (`StaticDiagnostics.adjust`). Parity compares the payload, and `test_every_rule_states_evidence_strength_and_fix_safety` checks that every code has an entry and that the two tables match ([rules reference](06-rules.md#evidence-strength-and-fix-safety)).
 - For runtime severity changes, see [Editor annotations and warnings](#editor-annotations-and-warnings).
 
-**Tests:** [static_regression_test.py](../tests/static/static_regression_test.py) proves SQL/pandas growth and safe-alternative counterexamples before source checks; [static_semantics_cases.py](../tests/fixtures/static/static_semantics_cases.py) adds parity cases. [parity_test.py](../tests/static/parity_test.py) and its rule fixtures compare backend diagnostics; [server_lifecycle_test.py](../tests/static/server_lifecycle_test.py) checks server events and lifecycle. Parity is tested, not guaranteed by shared implementation.
+**Tests:** [static_regression_test.py](../tests/static/static_regression_test.py) proves SQL/pandas growth and safe-alternative counterexamples before source checks; [static_semantics_cases.py](../tests/fixtures/static/static_semantics_cases.py) adds parity cases. [parity_test.py](../tests/static/parity_test.py) and its rule fixtures compare backend diagnostics and their publish order. Its `shape_checks` run every rule fixture again with a pair of parentheses around every expression that is read (`with_parentheses`; each server must find what the Python server found in the plain file, and both must agree), and compare the servers on lone and mixed carriage returns, a form feed and a line separator, a byte order mark, a null character, and expressions of 150, 3,000 and 5,000 chained parts, where a skipped document must leave the server able to answer for the next one. [server_lifecycle_test.py](../tests/static/server_lifecycle_test.py) checks server events and lifecycle. Parity is tested, not guaranteed by shared implementation.
 
 #### Static rule families
 
@@ -112,7 +117,71 @@ Both servers emit the following codes through their visitor/analyzer, with text 
 | Resource, task and frame retention | `resource-leak.file-handle`, `task-retention.asyncio-task`, `frame-retention.stored-exception` | open handles without visible cleanup; discarded task handles; an `except ... as` exception stored beyond its block (`_check_stored_exception`) |
 | Single-thread stalls | `single-thread-stall.async-blocking`, `single-thread-stall.list-membership`, `single-thread-stall.cpu-thread` | blocking async calls, repeated list search, known pure-Python thread targets |
 
-There are **26 codes in 8 grouped rows** above. The source has eleven naming prefixes if `cyclic-reference` and `gc-cycle-risk`, and `resource-leak`, `task-retention` and `frame-retention`, are counted separately. Diagnostics carry severity, code, source, UTF-16 range and sometimes related locations. A `memory-guardian: ignore` marker on the finding's starting line suppresses that static finding. It does not suppress runtime leak diagnostics.
+There are **26 codes in 8 grouped rows** above. The source has eleven naming prefixes if `cyclic-reference` and `gc-cycle-risk`, and `resource-leak`, `task-retention` and `frame-retention`, are counted separately. Diagnostics carry severity, code, source, UTF-16 range and sometimes related locations. A `memory-guardian: ignore` marker on the finding's starting line suppresses that static finding; `ignore[code, group]` limits it to the named codes, and a [project policy](#project-policy) can refuse it. It does not suppress runtime leak diagnostics.
+
+#### Project policy
+
+A `.memory-guardian.json` file changes how both servers treat the Python files in its folder and below: rule levels, what a suppression comment may do, two project name lists, and declared call rules. The [project policy guide](08-project-policy.md) is the user reference; this section maps it to code.
+
+**Trigger:** server start or restart (the client sends every policy file), and a created, changed or deleted policy file (the client restarts the server). From a terminal: `pmg_check.py`. **Result:** changed severity, removed or refused suppressions, `policy.<id>` findings, one warning message per policy file with problems; for the command, an exit status.
+
+**Policy files to findings**
+
+```mermaid
+%%{init: {"fontFamily":"Arial, sans-serif","themeVariables":{"fontSize":"18px","fontFamily":"Arial, sans-serif"},"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":40,"diagramPadding":8,"padding":18,"subGraphTitleMargin":{"top":10,"bottom":24},"htmlLabels":false},"layout":"dagre","htmlLabels":false,"themeCSS":".node rect, .cluster rect { rx: 10px; ry: 10px; } .label, .nodeLabel, .edgeLabel, .cluster-label { letter-spacing: normal; word-spacing: normal; } .edgeLabel rect { stroke: currentColor !important; stroke-width: 1px !important; stroke-dasharray: none; opacity: 1 !important; fill-opacity: 1; rx: 4px; ry: 4px; }"}}%%
+flowchart TD
+    subgraph HOST[" "]
+      Files(".memory-guardian.json<br/>in workspace folders")
+      Client("Extension host<br/>readPolicies /<br/>watchPolicies")
+    end
+    subgraph LSP[" "]
+      Load("Language server<br/>load each file")
+      Apply("analyze<br/>nearest policy")
+    end
+    subgraph OUT[" "]
+      Notice("Warning message<br/>invalid entries")
+      UI("Problems")
+    end
+    Files -->|findFiles; read text| Client
+    Files -->|watcher: restart server| Client
+    Client -->|initializationOptions<br/>.policies| Load
+    Load -->|problems:<br/>window/showMessage| Notice
+    Load -->|policy per folder URI| Apply
+    Apply -->|publish: level,<br/>level_source| UI
+```
+
+**Implementation**
+
+| Responsibility | Files and symbols |
+|---|---|
+| Find, read and watch policy files; send them at start; merge queued restarts | [language/policy.ts](../src/typescript/language/policy.ts#L154): `readPolicies`, `watchPolicies`, `folderUri`; [language/client.ts](../src/typescript/language/client.ts#L30): `startClient` (`initializationOptions.policies`); [extension.ts](../src/typescript/extension.ts#L47): the watcher calls `restartClient` |
+| Load a policy and report problems | [rules/policy.py](../src/python/rules/policy.py#L151): `load`, `_strict`, `from_options`, `notice`; [policy.rs](../src/rust/src/policy.rs#L221): `load`, `Policies::from_options`, `Policies::notices` |
+| Choose the policy of a document; send the warning messages | `select` in [rules/policy.py](../src/python/rules/policy.py#L301), `on_initialize`, `on_initialized` and `_publish` in [guardian_server.py](../src/python/guardian_server.py#L35); `Policies::select` in [policy.rs](../src/rust/src/policy.rs#L349), `initialize`, `initialized` and `publish` in [lsp.rs](../src/rust/src/lsp.rs#L41) |
+| Apply levels and suppression comments | `analyze` in [rules/analyze.py](../src/python/rules/analyze.py#L28) with `Policy.level`, `Policy.suppressed` and `parse_suppression`; `analyze` in [analyze.rs](../src/rust/src/analyze.rs#L60) with `Policy::level`, `Policy::forbids` and `parse_suppression` |
+| Declared rules and name lists in the call hook | [rules/visitor.py](../src/python/rules/visitor.py#L345): `_check_declared`, `visit_Call`; `Declared.text` in [rules/policy.py](../src/python/rules/policy.py#L38); [visitor.rs](../src/rust/src/visitor.rs#L138): `check_declared`, `add_declared` |
+| Texts of policy findings | `_policy` in [messages.json](../src/python/messages.json); `policy_text` and `rule_codes` in [messages.rs](../src/rust/src/messages.rs#L17) |
+| Keep a policy-set level when a profile is loaded | [profiling/diagnostics.ts](../src/typescript/profiling/diagnostics.ts#L21): `levelSetByPolicy`, `StaticDiagnostics.adjust` |
+| Editor completion, checks and the starter policy for the file | [memory-guardian-policy.schema.json](../schemas/memory-guardian-policy.schema.json) (`defaultSnippets`: **Starter policy**), registered by `contributes.jsonValidation` in [package.json](../package.json) |
+| Check files from a terminal | [pmg_check.py](../src/python/pmg_check.py): `main`, `python_files`, `Policies`, `check`, `unparsed`; `_plain_lsp_types` when `lsprotocol` is not present |
+
+**Important branches and limits**
+
+- The client sends the text of each file; the servers parse and validate it. The two loaders are separate implementations of one format, like the analyzers. Problem strings, their order and the warning text are compared by the parity test.
+- An entry with a problem is dropped and the rest applies. A file that is not valid JSON, or whose top level is not an object, gives the empty policy. A policy never stops a server: both ignore any other shape of `initializationOptions.policies`.
+- The nearest policy applies alone: among the entries whose folder URI equals the document URI or is followed by `/` in it, the longest wins, and the first of two equal ones. Policies are not merged. Python compares the URI strings as sent; Rust compares them after `Url` parsing. VS Code sends both sides from `Uri.toString()`. An untitled document, or a file outside every policy folder, gets built-in behaviour.
+- Levels and suppression are applied after the visitor, in the loop that builds diagnostics, so they cannot change what a rule finds. A level of `off` drops the finding. Python resolves the level of a declared rule in `Policy.level`; Rust resolves it in `add_declared` and does not emit an `off` rule. The output is the same.
+- Suppression stays line-based: the marker on the finding's starting line, also inside a string literal. Trimming is spaces and tabs only in both servers. Python splits the source with `split_lines` in [rules/analyze.py](../src/python/rules/analyze.py#L23) (the line ends that `ast` counts), not `str.splitlines`, which also splits on form feed and Unicode separators and moved every later line; `pmg_check.py` uses the same function for its character columns.
+- Declared rules run at the top of the call hook, before the built-in checks, so both servers emit findings in the same order; the parity test compares the publish order of every fixture. Both visitors reach calls in decorators, parameter annotations, default values and annotated assignments (`_visit_func` visits decorators before `_check_cache_decorators`; the Rust `assignment` arm visits `type`); neither visits a return annotation. They match the alias-resolved callee name of one file. A method on an object and a locally bound name do not match. `required_arguments` counts keyword arguments only and skips a call with a `**mapping`.
+- The two name lists extend the lookups of `single-thread-stall.async-blocking` and `memory-swell.unbounded-queue`. The thread-classification tables are not extended.
+- The client reads the policy file of every workspace folder and of each folder above it directly, then searches below the workspace folders with `findFiles` (`exclude` is `null`, so `files.exclude` cannot hide a policy file; results inside `node_modules` are dropped). The search returns at most 200 files and is cancelled after 5 s; a cancelled search returns nothing, and the output channel says which files were not searched. A file over 1 MB or unreadable is skipped and logged. Entries are de-duplicated by file URI.
+- Restart triggers: a watcher event on a policy file (one recursive watcher for the workspace, one non-recursive watcher per parent folder), a delete or rename of a policy file or of a folder that holds one that was sent (`onDidDeleteFiles`, `onDidRenameFiles`), and a change of workspace folders. Events within 300 ms give one restart, and `restartClient` returns the already queued restart when one has not started, so a series of saves gives at most one more start. Each restart runs the interpreter probe again. A folder renamed outside the editor is noticed only if the platform watcher reports the policy file inside it.
+- One more read, 5 s after `watchPolicies` is called (`RECHECK_MS`, `changedSinceRead`): if the files on disk are not the list that `readPolicies` last returned, the server restarts. VS Code starts its file watchers in the background, and on the first start of a new profile a policy file created about one second after activation gave no event (seen once in five runs of the extension in VS Code 1.146 on macOS). The read is not repeated.
+- `pmg_check.py` is Python only and uses `rules.analyze` directly, with facts from `probe.probe()` in its own process. It finds the nearest policy file by walking up the folders, not by URI, reads it as `utf-8-sig` (the client strips a byte order mark too), analyses a file once however it is spelled, reports a folder it cannot list, and prints one line per finding with character columns. Without a path it checks the current folder. Its last line on standard error states the result (`Files checked: N. Findings: ... Result: pass | fail | not complete`), and standard output is flushed first so that a joined log keeps the order. A file that `rules.analyze` returns nothing for is a problem (exit 2) with the reason from `unparsed`: the syntax error and its line, or the nesting depth. There is no Rust command and no extension command for it.
+- `pmg_check.py` runs without `src/python/libs`. `rules/` builds six `lsprotocol` types (`Diagnostic`, `Range`, `Position`, `Location`, `DiagnosticRelatedInformation`, `DiagnosticSeverity`); when `import lsprotocol.types` fails, `_plain_lsp_types` registers records with the same fields in `sys.modules` before `rules` is imported. The language server is unchanged and still needs `pygls`. So a checkout of the repository, where `libs` is not committed, or a copy of `src/python` in a CI job, runs the command with the standard library only. `policy_test.py` requires the same JSON output with and without the bundled packages.
+- Known differences between the servers that remain: tree-sitter reads `type(x).attr = v` as a type alias, so Rust sees no call there; Python's `ast` normalizes identifiers (NFKC) and Rust compares source text; `serde_json` and `_strict` disagree at the exact float limit; Rust rejects `initializationOptions` nested deeper than about 128 levels with a parse error (no client builds this from policy files, whose text travels as a string).
+- The schema is for the editor only. The servers do not read it; `policy_test.py` checks that its rule list equals the codes and groups of `messages.json`, and that its starter snippet loads without a problem and gives the two findings it promises.
+
+**Tests:** `policy_checks` in [parity_test.py](../tests/static/parity_test.py) runs [policy_cases.py](../tests/fixtures/static/policy_cases.py) under [policy_cases.policy.json](../tests/fixtures/static/policy_cases.policy.json) on each server (levels, rejected suppressions, messages, payload), checks which policy applies to a document, and compares the warning for [policy_invalid.policy.json](../tests/fixtures/static/policy_invalid.policy.json) with [policy_invalid.problems.json](../tests/fixtures/static/policy_invalid.problems.json); then it requires both servers to agree on every run. [policy_test.py](../tests/static/policy_test.py) tests the Python loader, parser, analysis and `pmg_check.py` directly. [test_policy.js](../tests/client/test_policy.js) tests the client with a simulated VS Code. No automated test runs in a real VS Code window. The feature was run once with a script in the extension host of VS Code 1.146 on macOS, with both backends: a policy above the workspace folder, a created, changed, unreadable and deleted nearer policy, ten quick saves, an edit and its undo, an untitled document, the schema marks for a misspelled rule and an unknown key, and the starter policy inserted from an empty file. That script is not in the repository, and Windows and Linux were not run.
 
 `memory-swell.list-once` is a separate pass in both servers ([rules/list_once.py](../src/python/rules/list_once.py#L49) `_list_once`, [list_once.rs](../src/rust/src/list_once.rs#L82) `list_once`) rather than part of the visitor. For the module and every function, it takes `name = list(x)` (one positional argument, no keywords) or `name = [comprehension]` with a plain name target and no annotation or chained target, and reports it when, in that scope's body (nested scopes included), `name` is bound exactly once and loaded exactly once, after the assignment, outside any nested function, and that load only iterates it: a `for` or comprehension iterable, an argument to `sum`/`any`/`all`/`min`/`max`/`iter`/`enumerate`/`zip`, or a positional argument to a module-level function of the file whose matching parameter is itself loaded once, never rebound, and only iterated. Bindings counted are assignment, for and comprehension targets, walrus, `with`/`except`/`match` `as`, `del`, `global`/`nonlocal`, parameters, def/class names, and any name in an import (both servers treat import names alike so parity holds). [list_once_cases.py](../tests/fixtures/static/list_once_cases.py) has the positive and quiet cases with `# expect:` markers.
 
@@ -169,7 +238,7 @@ subgraph PROC[" "]
 | Responsibility | Files and symbols |
 |---|---|
 | Validate/save editor, choose mode (or a function to trace), ask for script arguments only with `askArgs` (the with-arguments command), build argv and launch task | [profiling/runner.ts](../src/typescript/profiling/runner.ts#L21): `runProfiler`; [profiling/controller.ts](../src/typescript/profiling/controller.ts#L79): both command registrations; [profiling/runOptions.ts](../src/typescript/profiling/runOptions.ts): `splitArgs`, `enclosingFunction`; [package.json](../package.json): profile settings |
-| Parse CLI arguments and execute target | [pmg_profile.py](../src/python/pmg_profile.py#L63): entry point, `ENTRY_POINT`; [pmg_profiler/cli.py](../src/python/pmg_profiler/cli.py#L18): `parse_args`; [pmg_profiler/runner.py](../src/python/pmg_profiler/runner.py#L18): `run`, target `__main__` namespace, `compile`/`exec`, `finish` |
+| Parse CLI arguments and execute target | [pmg_profile.py](../src/python/pmg_profile.py#L63): entry point, `ENTRY_POINT`; [pmg_profiler/cli.py](../src/python/pmg_profiler/cli.py#L18): `parse_args`; [pmg_profiler/runner.py](../src/python/pmg_profiler/runner.py#L27): `run`, target `__main__` namespace, `compile`/`exec`, `finish` |
 | Sample stacks, time and RSS | [pmg_profiler/session.py](../src/python/pmg_profiler/session.py#L46): `Profiler.start`; [pmg_profiler/sampler.py](../src/python/pmg_profiler/sampler.py#L141): `_run`/`_sample_loop`, `_walk`, `_code`, `_record_stack`; [pmg_profiler/system.py](../src/python/pmg_profiler/system.py#L13): `make_rss_reader`, `thread_cpu_clock`, `sleep_overhead` |
 | Timestamped process memory observations, timeline stack context and snapshot budgets | [pmg_profiler/memory.py](../src/python/pmg_profiler/memory.py#L95): `sample`, `native_estimate`; [pmg_profiler/timeline.py](../src/python/pmg_profiler/timeline.py#L21): `observe`, `record` |
 | GC frequency, pause, collected and uncollectable counts | [pmg_profiler/gc_recorder.py](../src/python/pmg_profiler/gc_recorder.py#L24): `GCRecorder.start`, `callback`, `stop`, `report` |
@@ -291,11 +360,11 @@ flowchart TD
 | Responsibility | Files and symbols |
 |---|---|
 | Discover/watch profiles and refresh on Python edits | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L47): constructor, `PROFILE_GLOB` |
-| Select a saved JSON file or receive an editor URI | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L105): `openSavedReport`, `visualizeReport`; [package.json](../package.json): `visualizeReport` command and editor/title menu |
-| Read, validate, replace index and update consumers | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L121): `load`; [profile/parse.ts](../src/typescript/profile/parse.ts#L6): `parseProfile`; [profile/index.ts](../src/typescript/profile/index.ts#L18): `ProfileIndex` |
+| Select a saved JSON file or receive an editor URI | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L110): `openSavedReport`, `visualizeReport`; [package.json](../package.json): `visualizeReport` command and editor/title menu |
+| Read, validate, replace index and update consumers | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L126): `load`; [profile/parse.ts](../src/typescript/profile/parse.ts#L6): `parseProfile`; [profile/index.ts](../src/typescript/profile/index.ts#L18): `ProfileIndex` |
 | Normalize paths and compare current text with recorded hashes | [profile/index.ts](../src/typescript/profile/index.ts#L7): `normPath`, `textHash`, `ProfileIndex.state` |
 | Rewrite container paths before indexing | [container/paths.ts](../src/typescript/container/paths.ts#L72): `remapProfileKeys`, `toLocal` |
-| Clear loaded evidence and report state | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L222): `clear` |
+| Clear loaded evidence and report state | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L227): `clear` |
 
 **Important branches and limits**
 
@@ -334,9 +403,9 @@ flowchart TD
 
 | Responsibility | Files and symbols |
 |---|---|
-| Store raw findings, check freshness and adjust severity | [profiling/diagnostics.ts](../src/typescript/profiling/diagnostics.ts#L23): `StaticDiagnostics.adjust`, `refresh` (all files, or only the edited one); [profiling/controller.ts](../src/typescript/profiling/controller.ts#L243): `onEdit`, `docState`, `forget` |
+| Store raw findings, check freshness and adjust severity | [profiling/diagnostics.ts](../src/typescript/profiling/diagnostics.ts#L31): `StaticDiagnostics.adjust`, `refresh` (all files, or only the edited one); [profiling/controller.ts](../src/typescript/profiling/controller.ts#L248): `onEdit`, `docState`, `forget` |
 | Classify heat and format diagnostic evidence | [profile/metrics.ts](../src/typescript/profile/metrics.ts#L49): `heat`, `memoryMb`, `adjustSeverity`; [profile/labels.ts](../src/typescript/profile/labels.ts#L39): `evidence`; [profile/index.ts](../src/typescript/profile/index.ts#L54): `ProfileIndex.insideSampledFunction` |
-| Render decorations, runtime diagnostics and status | [profiling/annotations.ts](../src/typescript/profiling/annotations.ts#L31): `Annotations.render`; [profiling/controller.ts](../src/typescript/profiling/controller.ts#L99): `thresholds` |
+| Render decorations, runtime diagnostics and status | [profiling/annotations.ts](../src/typescript/profiling/annotations.ts#L31): `Annotations.render`; [profiling/controller.ts](../src/typescript/profiling/controller.ts#L104): `thresholds` |
 | Format line/function totals and leak advice | [profile/labels.ts](../src/typescript/profile/labels.ts#L9): `lineLabel`, `funcLabel`, `leakMessage`, `unattributedNote` |
 | Register overlay and clear controls | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L47): constructor; `pythonMemoryGuardian.toggleProfileOverlay` and `pythonMemoryGuardian.clearProfile` |
 
@@ -354,6 +423,7 @@ flowchart TD
 - Overlay toggling skips decorations only. Runtime leak warnings still publish, and the static adjustment path is unchanged.
 - `render` publishes runtime leak warnings per **visible** editor whose source is fresh. A profiled file that is not open in a visible editor has no runtime warnings in Problems until it becomes visible; static severity adjustment does not depend on visibility.
 - `memory-guardian: ignore` suppresses a static finding, not runtime leak warnings.
+- A finding whose `data.level_source` is `policy` keeps its severity on hot and cold lines; the evidence text is still prefixed. `StaticDiagnostics` stores the diagnostics as the language client delivered them, with `data`, so a later refresh applies the same rule ([test_policy.js](../tests/client/test_policy.js)).
 - Status shows run duration, memory mode/peak or a stale re-run cue. Its click opens the report; the tooltip explains substantial unattributed precise memory and traceback-depth tuning, plus `runNotes` for lost tracing, a sampler error, allocator capture or cooperative-observer overhead. The report summary repeats those notes, and the Overview stops the traced-memory line at `memory_tracing_lost_s`. `compareProfiles` warns when allocator detail, capture availability or cooperative diagnostics differ; `test_compare.js` checks these instrumentation differences.
 
 **Tests:** [test_model.js](../tests/client/test_model.js) and [test_report.js](../tests/client/test_report.js) cover model and consumed evidence behavior. These checks do not constitute an automated VS Code editor integration run.
@@ -448,7 +518,7 @@ flowchart TD
 | Split the run into phases; gate and weigh memory measures; focus | [report/model/phases.ts](../src/typescript/report/model/phases.ts#L24): `phases`; [report/model/callTree.ts](../src/typescript/report/model/callTree.ts#L53): `hasMetric`, `stackSource` (focus filter, `mem_alloc` weights) |
 | Rank functions across call paths; callers and callees of one function | [report/model/callTree.ts](../src/typescript/report/model/callTree.ts#L227): `topFunctions`, `neighbors`, `functionKey` |
 | Render charts, cards, filters and source controls | [report/webview.ts](../src/typescript/report/webview.ts): `reportHtml`, `memoryChart`, `overview` |
-| Save the loaded profile as a baseline | [profiling/baselines.ts](../src/typescript/profiling/baselines.ts#L20): `saveBaseline`, `baselineDir`; [profiling/controller.ts](../src/typescript/profiling/controller.ts#L153): `parse`; [compare/compare.ts](../src/typescript/compare/compare.ts#L405): `baselineFileName` |
+| Save the loaded profile as a baseline | [profiling/baselines.ts](../src/typescript/profiling/baselines.ts#L20): `saveBaseline`, `baselineDir`; [profiling/controller.ts](../src/typescript/profiling/controller.ts#L158): `parse`; [compare/compare.ts](../src/typescript/compare/compare.ts#L405): `baselineFileName` |
 | List baselines, load the selected one, compare and cache | [report/view.ts](../src/typescript/report/view.ts#L67): `baselinesChanged`, `listBaselines`, `compare`, `bounded` |
 | Match runs, compute deltas, variation, context and warnings | [compare/compare.ts](../src/typescript/compare/compare.ts#L209): `compareProfiles`, `timeNoise`, `memoryNoise`, `enclosingName`, `baselineMeta` |
 | Render the Compare tab | [report/webview.ts](../src/typescript/report/webview.ts): `compareView`, `deltaTable` |
@@ -509,7 +579,7 @@ subgraph EXT[" "]
 
 | Responsibility | Files and symbols |
 |---|---|
-| Recognize a run profile, schedule and write the summary, delete it with the profile | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L121): `load`, `scheduleSummary`, `writeSummary`, `profileDeleted`; rescheduled from `adjust`, `onEdit` and the report's `BaselineSource.changed` |
+| Recognize a run profile, schedule and write the summary, delete it with the profile | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L126): `load`, `scheduleSummary`, `writeSummary`, `profileDeleted`; rescheduled from `adjust`, `onEdit` and the report's `BaselineSource.changed` |
 | Build the summary from the profile and the report models | [summary/summary.ts](../src/typescript/summary/summary.ts): `buildSummary`, `methods`, `memoryStacks`, `nextSteps`; uses `diagnose` ([report/model/diagnosis.ts](../src/typescript/report/model/diagnosis.ts)) and `Comparison` ([compare/compare.ts](../src/typescript/compare/compare.ts)) |
 | Comparison for the summarized profile | [report/view.ts](../src/typescript/report/view.ts): `GuardianReport.comparisonFor` |
 | Contract | [pmg-summary.schema.json](pmg-summary.schema.json) |
@@ -531,7 +601,7 @@ subgraph EXT[" "]
 
 Activation probes the target interpreter, then starts the selected language server over stdio. Probe facts let either backend render messages for the target Python.
 
-**Trigger:** Python document activation, `pythonMemoryGuardian.restart`, or a change to `backend`, `interpreter` or `container.*` settings. **Result:** a running language client, logs/trace, or a startup error.
+**Trigger:** Python document activation, `pythonMemoryGuardian.restart`, a change to `backend`, `interpreter` or `container.*` settings, a created, changed or deleted `.memory-guardian.json`, or a change of workspace folders (see [Project policy](#project-policy)). **Result:** a running language client, logs/trace, or a startup error.
 
 **Probe interpreter facts**
 
@@ -580,9 +650,9 @@ flowchart TD
 | Declare activation, commands and settings | [package.json](../package.json): `activationEvents`, `contributes` |
 | Construct profile view before starting server | [extension.ts](../src/typescript/extension.ts#L27): `activate` |
 | Select interpreter and launch probe with fallback | [language/interpreter.ts](../src/typescript/language/interpreter.ts#L5): `interpreter`; [language/probe.ts](../src/typescript/language/probe.ts#L10): `probeInterpreter`; [probe.py](../src/python/probe.py#L51): `probe` |
-| Select server command and initialize stdio client | [language/serverOptions.ts](../src/typescript/language/serverOptions.ts#L9): `serverOptions`; [language/client.ts](../src/typescript/language/client.ts#L27): `startClient`, `LanguageClient` |
-| Serialize stop/start and stop on deactivation | [language/client.ts](../src/typescript/language/client.ts#L58): `restartClient`, `stopClient`; [extension.ts](../src/typescript/extension.ts#L48): `deactivate` |
-| Consume initialization facts and serve LSP | [guardian_server.py](../src/python/guardian_server.py#L30): `on_initialize`, `start_io`; [lsp.rs](../src/rust/src/lsp.rs#L39): `Backend::initialize`; [main.rs](../src/rust/src/main.rs#L23): `main` |
+| Select server command and initialize stdio client | [language/serverOptions.ts](../src/typescript/language/serverOptions.ts#L9): `serverOptions`; [language/client.ts](../src/typescript/language/client.ts#L30): `startClient`, `LanguageClient` |
+| Serialize stop/start and stop on deactivation | [language/client.ts](../src/typescript/language/client.ts#L69): `restartClient`, `stopClient`; [extension.ts](../src/typescript/extension.ts#L52): `deactivate` |
+| Consume initialization facts and serve LSP | [guardian_server.py](../src/python/guardian_server.py#L35): `on_initialize`, `start_io`; [lsp.rs](../src/rust/src/lsp.rs#L55): `Backend::initialize`; [main.rs](../src/rust/src/main.rs#L36): `main` |
 
 **Important branches and limits**
 
@@ -647,7 +717,7 @@ subgraph CONT[" "]
 | Read container configuration and stage probe | [language/interpreter.ts](../src/typescript/language/interpreter.ts#L18): `containerConfig`; [container/staging.ts](../src/typescript/container/staging.ts#L27): `stageHelper`; [language/probe.ts](../src/typescript/language/probe.ts#L10): `probeInterpreter` |
 | Resolve mapping settings and compose container argv | [container/paths.ts](../src/typescript/container/paths.ts#L24): `resolveMappings`, `toContainer`, `containerCommand` |
 | Copy profiler under workspace `.pmg` and map task paths | [profiling/runner.ts](../src/typescript/profiling/runner.ts#L21): `runProfiler`; [container/staging.ts](../src/typescript/container/staging.ts#L57): `stageProfiler` copies `pmg_profile.py`, `pmg_diagnostics.py` and the `pmg_profiler` folder, and removes stale staged `.py` files |
-| Rewrite profile paths on load | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L121): `load`; [container/paths.ts](../src/typescript/container/paths.ts#L53): `toLocal`, `remapProfileKeys` |
+| Rewrite profile paths on load | [profiling/controller.ts](../src/typescript/profiling/controller.ts#L126): `load`; [container/paths.ts](../src/typescript/container/paths.ts#L53): `toLocal`, `remapProfileKeys` |
 
 **Important branches and limits**
 
@@ -726,12 +796,44 @@ Installer("Local installer") -->|run npm ci| Ci("Dependencies")
 **Important branches and limits**
 
 - `vscode:prepublish` runs Python vendoring through `uv` and TypeScript compilation/bundling through `tsc`/`esbuild`. `_vendor` prepends `src/python/libs` before third-party imports; `package.json` points the extension entry to `dist/extension.js`.
-- `build:rust` writes into `src/rust/target/release`; `serverOptions` expects `bin/guardian-server[.exe]`. Repository scripts do not copy the binary. Missing it breaks Rust startup; that gap does not mean the Rust implementation is unused.
+- `build:rust` writes into `src/rust/target/release`; `serverOptions` expects `bin/guardian-server[.exe]`. Only [development mode](#development-mode) copies the binary; packaging does not. Missing it breaks Rust startup; that gap does not mean the Rust implementation is unused.
+- The project policy schema is a plain file: `contributes.jsonValidation` in `package.json` points to `schemas/memory-guardian-policy.schema.json`, which `.vscodeignore` leaves in the package. `pmg_check.py` and `rules/policy.py` ship with the rest of `src/python`. [package_test.py](../tests/packaging/package_test.py) requires all three in the VSIX.
+- `.vscodeignore` is an allow-list: its first line `**` leaves everything out, and `!` lines name what ships: `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, `images/icon.png`, `dist/extension.js`, the policy schema, the `.py` files of `src/python`, `rules/` and `pmg_profiler/`, `messages.json`, the `.py` files and `*.dist-info` folders (licences) of `src/python/libs`, and `bin/guardian-server[.exe]`. A file added to the repository later stays out until it is named. In vsce a `!` line wins over every exclude line, so the list names file types and never a whole folder: `!src/python/libs/**` brought back 63 `__pycache__` files and uv's `.lock`.
+- `package_test.py` checks the same list (`SHIPPED`, `shipped`) and fails on any other file in the VSIX. So the guides in `docs/`, `AGENTS.md`, `MEMORY.md`, `requirements.txt` and `example_docker_file/` (other projects copied in for local trials, which can hold credentials; it is also in `.gitignore`) do not ship. On the Marketplace, vsce rewrites the README's relative links to `docs/` to the repository named in `package.json`, so those links work only when the repository is public.
 - The local installer supports macOS/Linux, runs `npm ci` then packaging then `code --install-extension --force`, and stops when a command fails or the VSIX is missing.
 - `PMG_CODE_CLI` overrides the VS Code executable; `--dry-run` prints commands without running them. The filename comes from manifest name/version.
 - The installer does not build/copy Rust or reload an open VS Code window. See [build, install and release](05-build-and-release.md) and [developer setup](04-developer-setup.md) for those steps.
 
 **Checks:** `node scripts/install-local.js --dry-run` previews installer commands; [package_test.py](../tests/packaging/package_test.py) checks the VSIX.
+
+#### Development mode
+
+`./dev.sh` (Linux, macOS, Git Bash, WSL), `dev.cmd` (Windows) or `npm run dev` runs the set-up and build steps of this section in order, opens an Extension Development Host on the checkout, and rebuilds on change. With `--check` (`npm run dev:check`) it stops after the build and runs the linters and test suites. The [developer guide](04-developer-setup.md#one-command) is the user reference. Nothing here ships: `.vscodeignore` excludes `scripts/`, `dev.sh` and `dev.cmd`, and `package_test.py` fails if either file is in the VSIX.
+
+**Trigger:** one of those commands in a shell. **Result:** `node_modules`, `src/python/libs`, `bin/guardian-server[.exe]`, `out/` and `dist/extension.js` are current; a development window is open; two watch processes and a file watcher run until Ctrl+C. For the check: one result line per suite and exit status 0 or 1.
+
+| Responsibility | Files and symbols |
+|---|---|
+| Commands | [dev.sh](../dev.sh) and [dev.cmd](../dev.cmd): check for Node.js, then start the script with the arguments unchanged; [package.json](../package.json): `scripts.dev`, `scripts.dev:check` |
+| Find the tools and stop with a reason | [dev.js](../scripts/dev.js): `findPython` (the candidates of [py.js](../scripts/py.js)), `firstLine` |
+| Decide whether a set-up step is needed | `packagesInstalled` (each non-optional entry of `package-lock.json` against `node_modules/.package-lock.json`), `pythonPackagesVendored` (each pin of `requirements.txt` against a `dist-info` folder in `src/python/libs`) |
+| Build the Rust server and place it | `buildRust`, `installServer` |
+| Open the window | `code --extensionDevelopmentPath=<checkout> <folder>` through `run` |
+| Rebuild on change and stop cleanly | `keepRunning` (TypeScript watch, `npm run bundle -- --watch`), the `fs.watch` block with `stamp`, `shutDown` |
+
+**Important branches and limits**
+
+- The two launcher files hold no step of their own, so the three systems cannot drift apart. `.gitattributes` gives `*.sh` files LF line ends and `*.cmd` files CRLF in every checkout; a shell script with CRLF stops at its first line in Git Bash, WSL and the Linux containers of `scripts/ci`.
+- A folder argument is relative to where the command was typed (`INIT_CWD` under npm, else the working directory); the default folder is relative to the checkout.
+- A set-up step is compared by content, not by file time: the project's own version in `package-lock.json` changes with every release and must not cause `npm ci`. `--fresh` runs both steps anyway.
+- `installServer` replaces `bin/guardian-server` by a rename of a new file. A server that is running keeps the old file, and the next restart starts the new one. On Windows a running program cannot be replaced, so the old file is renamed aside first and removed at the next run.
+- The bundle command is read from `scripts.bundle`, so watch mode and `npm run compile` build `dist/extension.js` with the same options. `tsc` watch reports type errors and writes `out/`, which the client tests read.
+- The Rust watcher covers `src/rust/src`, `Cargo.toml` and `src/python/messages.json` (the Rust server embeds the message texts at build time). `fs.watch` on macOS reported events for files that had not changed, so a build starts only when the time or size of one of those files differs (`stamp`).
+- Neither watch process outlives the script. Both get a pipe as standard input: the bundler stops when it closes, and a line in front of `tsc` ends that process on the same event. This also holds when the script is killed.
+- The script does not reload the development window or restart a server; it prints which command to run. A Python source change needs no build.
+- `dev:check` runs `format:check`, `lint:client`, `lint:python` when Ruff is importable, `lint:rust` and the Rust-required parity test when `cargo` exists, `test:runtime` and `test:guard`. It goes on after a failure and lists every result. It is not the acceptance suite.
+
+**Checks:** no test in the repository runs this script. It was run by hand on macOS (Node 22, VS Code 1.146): through `./dev.sh`, `npm run dev` and the script itself: a dry run with `--fresh`, a build without a window, watch mode with a stand-in for `code` (a TypeScript change rebuilt the bundle in under a second, a Rust change rebuilt the server once, Ctrl+C and a kill of the script left no process), the real `code` command in a separate profile, and `dev:check`. `npm ci`, the vendoring step, `dev.cmd`, Windows and Linux were not run.
 
 [Back to navigation](#start-here)
 
@@ -746,6 +848,7 @@ Feature sections own their detailed code/test mappings. This table identifies th
 | Commands and settings | [package.json](../package.json) | [extension.ts](../src/typescript/extension.ts), [profiling/controller.ts](../src/typescript/profiling/controller.ts), build/install scripts |
 | Interpreter facts: `initializationOptions.profile` | [probe.py](../src/python/probe.py) via `probeInterpreter` | Python/Rust initialization and message renderers |
 | Diagnostic codes and text | [messages.json](../src/python/messages.json), Python/Rust analyzers | LSP handlers, `ProfileView.adjust` and editor diagnostics |
+| Project policy: the `.memory-guardian.json` format, `initializationOptions.policies` (`uri`, `path`, `text` per file), the `_policy` texts and `data.level_source` | [08-project-policy.md](08-project-policy.md); [language/policy.ts](../src/typescript/language/policy.ts): `readPolicies`; [messages.json](../src/python/messages.json) | `load` in [rules/policy.py](../src/python/rules/policy.py) and [policy.rs](../src/rust/src/policy.rs); [pmg_check.py](../src/python/pmg_check.py); [memory-guardian-policy.schema.json](../schemas/memory-guardian-policy.schema.json); `StaticDiagnostics.adjust` |
 | Profile schema 2/3, modes, timeline, `timeline_stacks`, measurements (including `profiler_mb`), stack `alloc_bytes`, `memory_stacks`, `largest_objects`, `tracemalloc_peak_mb`, `trace_function` and `run` | [pmg_profiler/report.py](../src/python/pmg_profiler/report.py#L11): `build_report` | [profile/types.ts](../src/typescript/profile/types.ts#L34): `Profile`; [profile/parse.ts](../src/typescript/profile/parse.ts#L6): `parseProfile`; editor, report and comparison models |
 | Run summary `pmg-summary/1`: `.pmg/summary.json` beside a run's `.pmg/profile.json` | [summary/summary.ts](../src/typescript/summary/summary.ts): `buildSummary`, written by `ProfileView.writeSummary` in [profiling/controller.ts](../src/typescript/profiling/controller.ts); [pmg-summary.schema.json](pmg-summary.schema.json) | Scripts and agents outside the extension; [test_summary.js](../tests/client/test_summary.js) validates it against the schema |
 | Baseline files: a profile plus a `baseline` block, in `.pmg/baselines/<name>.json` | [profiling/baselines.ts](../src/typescript/profiling/baselines.ts#L20): `saveBaseline` | [report/view.ts](../src/typescript/report/view.ts#L94): `compare`; [compare/compare.ts](../src/typescript/compare/compare.ts#L396): `baselineMeta` |
@@ -757,6 +860,7 @@ Feature sections own their detailed code/test mappings. This table identifies th
 **When changing a contract**
 
 - **Static rule or diagnostic wording:** coordinate Python/Rust rules, message keys/placeholders and parity fixtures. Python loads messages at import; Rust needs a rebuild.
+- **Project policy format:** coordinate both loaders, the schema, the fixtures and the guide; the steps are in [developer setup](04-developer-setup.md#change-the-project-policy-format). A new rule code needs an entry in the schema's list.
 - **Interpreter facts:** coordinate the probe, initialization bridge, both server renderers and message placeholders. Missing sized facts select neutral wording; GIL facts also affect CPU-thread findings.
 - **Profile fields or mode/schema names:** coordinate Python production, TypeScript types/validation, editor and report consumers. Schema 2 compatibility is explicit; validator rejection preserves the old profile. Timeline changes involve sampler/exit production, report bounds, validation and Overview rendering.
 - **Retention criteria/advice:** coordinate produced evidence with both editor leak messages and report diagnosis/recommendations. These consumers have separate formatters.
@@ -764,7 +868,7 @@ Feature sections own their detailed code/test mappings. This table identifies th
 - **Paths:** update outbound mapping and every inbound profile path field. Missing outbound mappings error; unmatched inbound paths can prevent freshness matches.
 - **Webview payloads:** update both message producers/consumers and extension validation together.
 - **Run summary:** a field added to or renamed in the summary needs the same change in [pmg-summary.schema.json](pmg-summary.schema.json) (its top level rejects unknown sections). A profile field the summary copies keeps its value; consumers rely on that to trace numbers back to `profile.json`.
-- **Commands/settings or packaging:** keep manifest IDs, registrations, argv and resource lookup paths consistent. The local installer derives version/output path from the manifest. The language servers report their own version at initialization: Rust uses `CARGO_PKG_VERSION` from [Cargo.toml](../src/rust/Cargo.toml) and Python uses the `LanguageServer` constructor in [guardian_server.py](../src/python/guardian_server.py); neither reads `package.json`, so a release bumps all three.
+- **Commands/settings or packaging:** keep manifest IDs, registrations, argv and resource lookup paths consistent. The local installer derives version/output path from the manifest. The language servers report their own version at initialization: Rust uses `CARGO_PKG_VERSION` from [Cargo.toml](../src/rust/Cargo.toml) and Python uses the `LanguageServer` constructor in [guardian_server.py](../src/python/guardian_server.py); neither reads `package.json`, so every change that ships raises all of them together with `package-lock.json` and names the first `CHANGELOG.md` section after the new number ([rule](05-build-and-release.md#version-numbers)). [server_lifecycle_test.py](../tests/static/server_lifecycle_test.py) fails when they differ.
 - **Task/report lifecycle:** review `showNextReport` set/clear paths; failed tasks or invalid loads can leave automatic opening pending for a later valid profile.
 
 Shared messages, facts, path helpers and the profile model are intentional reuse. Separate Python/Rust analyzers and Python/TypeScript hash algorithms create coordination risks; parity and freshness checks exercise them. The pending-report flag is the specific lifecycle coupling identified in [Reports](#reports-and-source-navigation).

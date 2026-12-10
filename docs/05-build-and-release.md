@@ -67,7 +67,9 @@ To see exactly what went into the package:
 npx vsce ls --tree
 ```
 
-The client and its npm dependencies (such as `vscode-languageclient`) are bundled by esbuild into `dist/extension.js`. That's why `node_modules/` is excluded from the package on purpose through `.vscodeignore`. If `dist/extension.js` is missing, the extension can't start, so always let `vsce package` run its prepublish step. Generated root-level VSIX and source-archive files are ignored by Git.
+The package holds only what the extension loads at runtime and what the Marketplace page shows: `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, the icon, `dist/extension.js`, the policy schema, the Python files of `src/python` with its bundled packages and their licences, and in a platform-specific package `bin/guardian-server`. `.vscodeignore` is an allow-list: it leaves everything out and names each of these with a `!` line, so a new file in the repository is not packed until it is named there. `tests/packaging/package_test.py` fails on any other file in the VSIX. The guides in `docs/` are not packed; on the Marketplace, the README's links to them point to the repository, which must therefore be public.
+
+The client and its npm dependencies (such as `vscode-languageclient`) are bundled by esbuild into `dist/extension.js`, so `node_modules/` is not packed. If `dist/extension.js` is missing, the extension can't start, so always let `vsce package` run its prepublish step. Generated root-level VSIX and source-archive files are ignored by Git.
 
 ### Build and install in one step (macOS, Linux)
 
@@ -357,6 +359,7 @@ Only after creating the workflow and testing it, watch its Actions run for the t
 
 ### Version numbers
 
+- **Every change that ships raises the version, in the same change.** A change to the extension, a language server, the profiler, the check command, the schema or anything else in the VSIX gets a new number: the patch number for a fix, the minor number for a new feature or a changed output. Set it in the four places of [Release steps](#release-steps), step 1, and name the first section of `CHANGELOG.md` after it; there is no "Unreleased" section. `tests/static/server_lifecycle_test.py`, which `npm test` and CI run, fails if the four places differ or if the first changelog section is not the current version.
 - Use `major.minor.patch` only. The Marketplace doesn't accept semver tags like `-beta`.
 - Every upload needs a version number that has never been used before.
 - `npx vsce publish patch` (or `minor`, `major`, or an explicit `1.4.0`) bumps `package.json`, commits, tags, and publishes in one step (method B). It does not update `Cargo.toml` or `guardian_server.py`; set those first.
@@ -415,6 +418,37 @@ Prefer *unpublish* unless you're certain.
 - The glibc requirement of a glibc-built binary was measured (2.34).
 
 **Not run:** an actual Marketplace upload or publish (it needs a real publisher account); a GitHub Actions release workflow, including the musl, macOS and Windows builds; the Entra ID setup.
+
+### 1.5.4 (December 9, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.5.4; `CHANGELOG.md` has a 1.5.4 section. The change is `.vscodeignore` (now an allow-list), `package_test.py` (fails on any file outside it) and the docs that describe the package. |
+| Package contents | `npx vsce ls` lists 182 files (264 before): the files named in [Universal package](#universal-package) and no `docs/`, `AGENTS.md`, `MEMORY.md`, `requirements.txt`, `__pycache__` or `.lock`. `package_test.py` passed on Python 3.13.0 and 3.9.6 on an archive made from exactly that list (the packaged server answered, the profiler and diagnostic helper ran), and failed, as it should, on seven variants with one extra file each. No VSIX was built with `vsce package`, so the vsce manifest files were not checked; the README link rewriting on the Marketplace was not checked. |
+
+### 1.5.3 (December 9, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.5.3; `CHANGELOG.md` has a 1.5.3 section. The change is `.gitignore`, `.vscodeignore` and `package_test.py`: `example_docker_file/` is neither committed nor packaged. |
+| Checks | `npx vsce ls` lists no file of `example_docker_file/`; `git check-ignore` matches it. `server_lifecycle_test.py`, the format check and the Rust build pass. No VSIX was built. |
+
+### 1.5.1 and 1.5.2 (November 18, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.5.2; `CHANGELOG.md` has a 1.5.1 and a 1.5.2 section. 1.5.1 added the development command `npm run dev`, and 1.5.2 the files `dev.sh` and `dev.cmd` that start it; neither was packaged. The files in the VSIX differ from 1.5.0 only in the version and the two new `scripts` entries of `package.json`. |
+| Source and runtime tests | At 1.5.2: `server_lifecycle_test.py`, the format check and the client linter pass. At 1.5.1, `npm run dev:check` on Python 3.13.0, macOS ARM: the format check, the client and Rust linters, the Rust-required parity check and `test:runtime` pass. `test:guard` failed in that run and in the next three (`test_native_pressure_red_green`: the measured peak RSS stayed below the value the test expects, or the guard did not stop the run), then passed in a fifth run; it had also passed earlier the same day, and no guard or profiler file changed. The computer had more than 8 GB of its 9.2 GB swap in use during all of these runs, so memory pressure is a likely cause, but it was not established. Run the suite again on a computer with free memory before a release. Ruff was not run. |
+| Packaging, clean install and audit | Not run for 1.5.1 or 1.5.2; the 1.5.0 notes below apply. |
+
+### 1.5.0 (November 18, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | `package.json`, `package-lock.json`, `src/rust/Cargo.toml` and `Cargo.lock`, and `src/python/guardian_server.py` are all 1.5.0; `CHANGELOG.md` has a 1.5.0 section. `server_lifecycle_test.py` checks that they agree. Confirm that 1.5.0 is newer than the live Marketplace version before upload. |
+| Source and runtime tests | `npm run compile`, the Rust-required parity check (`PMG_REQUIRE_RUST=1`, 117 checks), `npm run test:runtime` and `npm run test:guard` pass on Python 3.13.0 with a freshly built macOS ARM release binary. The parity check, `policy_test.py` and `server_lifecycle_test.py` also pass on Python 3.9.6. `npm run lint:rust`, `npm run lint:client` and `npm run format:check` are clean. `npm run lint:python` (Ruff) was not run on this computer. |
+| Real VS Code window | The project policy ran in the extension host of VS Code 1.146 on macOS with both servers, from the source tree (`--extensionDevelopmentPath`), not from an installed VSIX: 22 checks, listed in the [feature map](feature-map.md#project-policy). Windows and Linux were not run. |
+| Packaging, clean install and audit | Not yet run for 1.5.0: build the VSIX, run `tests/packaging/package_test.py` on it, install it in a clean VS Code profile, and rerun `npm audit`. The file list of `npx vsce ls` was compared with the required and forbidden lists of `package_test.py` and agrees. The publisher ID and `LICENSE` copyright holder are still placeholders, as in 1.4.2. |
 
 ### 1.4.2 (October 4, 2026)
 

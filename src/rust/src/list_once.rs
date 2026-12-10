@@ -14,7 +14,7 @@ use crate::visitor::*;
 pub(crate) const ITERATING_CALLS: &[&str] = &["sum", "any", "all", "min", "max", "iter", "enumerate", "zip"];
 
 pub(crate) fn call_name(call: Node, src: &[u8]) -> Option<String> {
-    field(call, "function").filter(|f| f.kind() == "identifier").map(|f| txt(f, src).to_string())
+    callee(call).filter(|f| f.kind() == "identifier").map(|f| txt(f, src).to_string())
 }
 
 /// Positional arguments of a call (keyword arguments and comments left out); a generator-expression argument
@@ -22,13 +22,13 @@ pub(crate) fn call_name(call: Node, src: &[u8]) -> Option<String> {
 pub(crate) fn positional_args(call: Node) -> Vec<Node> {
     match field(call, "arguments") {
         Some(a) if a.kind() == "generator_expression" => vec![a],
-        Some(a) => named_children(a).into_iter().filter(|c| !["keyword_argument", "comment"].contains(&c.kind())).collect(),
+        Some(a) => named_children(a).into_iter().map(unwrap).filter(|c| !["keyword_argument", "comment"].contains(&c.kind())).collect(),
         None => vec![],
     }
 }
 
 pub(crate) fn direct_iteration(n: Node, src: &[u8]) -> Option<String> {
-    let p = n.parent()?;
+    let p = outer(n)?;
     match p.kind() {
         "for_statement" if same(field(p, "right"), n) => Some("a for loop".into()),
         "for_in_clause" if same(field(p, "right"), n) => Some("a comprehension".into()),
@@ -64,7 +64,7 @@ pub(crate) fn positional_params(func: Node, src: &[u8]) -> Vec<String> {
 
 pub(crate) fn single_use(n: Node, src: &[u8], funcs: &HashMap<String, Node>) -> Option<String> {
     if let Some(u) = direct_iteration(n, src) { return Some(u); }
-    let args = n.parent().filter(|p| p.kind() == "argument_list")?;
+    let args = outer(n).filter(|p| p.kind() == "argument_list")?;
     let call = args.parent().filter(|c| c.kind() == "call")?;
     let name = call_name(call, src)?;
     let func = *funcs.get(&name)?;
@@ -97,7 +97,7 @@ pub(crate) fn list_once(root: Node, src: &[u8]) -> Vec<Finding> {
     for scope in scopes {
         for node in scope_nodes(scope) {
             if node.kind() != "assignment" || field(node, "type").is_some()
-                || node.parent().is_some_and(|p| p.kind() == "assignment") { continue; }
+                || outer(node).is_some_and(|p| p.kind() == "assignment") { continue; }
             let (Some(left), Some(right)) = (field(node, "left"), field(node, "right")) else { continue };
             if left.kind() != "identifier" { continue; }
             let call = match right.kind() {
@@ -116,9 +116,9 @@ pub(crate) fn list_once(root: Node, src: &[u8]) -> Vec<Finding> {
             // Used inside a nested function, which may run many times.
             if in_nested_scope(loads[0], scope) { continue; }
             if let Some(use_) = single_use(loads[0], src, &funcs) {
-                out.push(Finding { start: right.start_position(), end: right.end_position(), key: "memory-swell.list-once",
+                out.push(Finding { start: right.start_position(), end: right.end_position(), key: "memory-swell.list-once".into(),
                     sev: I, local: vec![("name", name.clone()), ("call", call.into()), ("use", use_)], related: vec![],
-                    scope: scope_label(right, src), subject: Some(name) });
+                    scope: scope_label(right, src), subject: Some(name), text: None });
             }
         }
     }

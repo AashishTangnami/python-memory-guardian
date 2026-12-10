@@ -11,6 +11,7 @@ use tower_lsp::{Client, LanguageServer};
 
 use crate::analyze::*;
 use crate::messages::*;
+use crate::policy::Policies;
 
 const DEBOUNCE: Duration = Duration::from_millis(350);
 
@@ -21,15 +22,30 @@ pub(crate) struct Backend {
     pub(crate) client: Client,
     pub(crate) docs: Docs,
     pub(crate) facts: Arc<RwLock<Facts>>,
+    pub(crate) policies: Arc<RwLock<Policies>>,
 }
 
-async fn publish(client: &Client, docs: &Docs, facts: &Arc<RwLock<Facts>>, uri: Url, expected: Option<i32>) {
+/// What an analysis reads besides the document: interpreter facts and the project policies.
+#[derive(Clone)]
+struct Session {
+    facts: Arc<RwLock<Facts>>,
+    policies: Arc<RwLock<Policies>>,
+}
+
+impl Backend {
+    fn session(&self) -> Session {
+        Session { facts: self.facts.clone(), policies: self.policies.clone() }
+    }
+}
+
+async fn publish(client: &Client, docs: &Docs, session: &Session, uri: Url, expected: Option<i32>) {
     let Some((version, text)) = docs.lock().await.get(&uri).cloned() else { return };
     if expected.is_some_and(|v| v != version) {
         return; // superseded by a newer edit
     }
-    let facts = facts.read().await.clone();
-    if let Some(d) = analyze(&text, &uri, &facts) {
+    let facts = session.facts.read().await.clone();
+    let policy = session.policies.read().await.select(uri.as_str());
+    if let Some(d) = analyze(&text, &uri, &facts, &policy) {
         client.publish_diagnostics(uri, d, Some(version)).await;
     }
 }
@@ -37,6 +53,9 @@ async fn publish(client: &Client, docs: &Docs, facts: &Arc<RwLock<Facts>>, uri: 
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
     async fn initialize(&self, p: InitializeParams) -> Result<InitializeResult> {
+        // initializationOptions.policies = the workspace's .memory-guardian.json files; a policy never
+        // stops the server, and `initialized` reports the entries that were left out.
+        *self.policies.write().await = Policies::from_options(p.initialization_options.as_ref());
         // initializationOptions.profile = probe.py output; anything missing -> neutral text.
         if let Some(Value::Object(profile)) = p.initialization_options.as_ref().and_then(|o| o.get("profile")) {
             let mut f = self.facts.write().await;
@@ -62,6 +81,13 @@ impl LanguageServer for Backend {
         })
     }
 
+    async fn initialized(&self, _: InitializedParams) {
+        let notices = self.policies.read().await.notices();
+        for notice in notices {
+            self.client.show_message(MessageType::WARNING, notice).await;
+        }
+    }
+
     async fn shutdown(&self) -> Result<()> {
         Ok(())
     }
@@ -69,22 +95,22 @@ impl LanguageServer for Backend {
     async fn did_open(&self, p: DidOpenTextDocumentParams) {
         let d = p.text_document;
         self.docs.lock().await.insert(d.uri.clone(), (d.version, d.text));
-        publish(&self.client, &self.docs, &self.facts, d.uri, None).await;
+        publish(&self.client, &self.docs, &self.session(), d.uri, None).await;
     }
 
     async fn did_change(&self, p: DidChangeTextDocumentParams) {
         let Some(change) = p.content_changes.into_iter().last() else { return };
         let (uri, version) = (p.text_document.uri, p.text_document.version);
         self.docs.lock().await.insert(uri.clone(), (version, change.text));
-        let (client, docs, facts) = (self.client.clone(), self.docs.clone(), self.facts.clone());
+        let (client, docs, session) = (self.client.clone(), self.docs.clone(), self.session());
         tokio::spawn(async move {
             tokio::time::sleep(DEBOUNCE).await;
-            publish(&client, &docs, &facts, uri, Some(version)).await;
+            publish(&client, &docs, &session, uri, Some(version)).await;
         });
     }
 
     async fn did_save(&self, p: DidSaveTextDocumentParams) {
-        publish(&self.client, &self.docs, &self.facts, p.text_document.uri, None).await;
+        publish(&self.client, &self.docs, &self.session(), p.text_document.uri, None).await;
     }
 
     async fn did_close(&self, p: DidCloseTextDocumentParams) {

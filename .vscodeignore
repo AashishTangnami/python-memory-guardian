@@ -1,31 +1,36 @@
-# The client and its npm runtime dependencies are bundled in dist/extension.js.
-node_modules/**
-out/**
-# src/python/** ships: the language server, profiler, probe and bundled packages.
-src/typescript/**
-src/rust/**
-scripts/**
-tests/**
-examples/**
-requirements-dev.txt
-requirements-acceptance.txt
-requirements-quality.txt
-eslint.config.mjs
-pyproject.toml
-tsconfig.json
-Dockerfile
-docker-compose.yml
-package-lock.json
+# The VSIX holds only what the extension loads at runtime and what the Marketplace page shows.
+# Everything is left out first, and each file or folder that ships is named below with `!`, so a
+# file that is added to the repository later stays out until it is named here.
+# tests/packaging/package_test.py fails on any file outside this list.
+**
 
-# Keep src/python/libs (including licenses) and an optional bin/guardian-server.
-# Exclude development caches, interpreter-specific bytecode, and build artifacts.
-.*
-.*/**
-**/__pycache__/**
-**/*.pyc
-**/*.pyo
-**/*.map
-**/.DS_Store
-**/.pmg/**
-*.vsix
-*.zip
+# Manifest, Marketplace page, changelog tab, license and icon. On the Marketplace, vsce rewrites the
+# README's relative links (docs/...) to the repository, so the guides need not ship.
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!images/icon.png
+
+# The client, bundled with its npm runtime dependencies (vscode-languageclient).
+!dist/extension.js
+
+# The editor schema for .memory-guardian.json (contributes.jsonValidation).
+!schemas/memory-guardian-policy.schema.json
+
+# Python: the language server (guardian_server.py, rules/, messages.json, _vendor.py and the bundled
+# packages in libs/), the interpreter probe, the profiler, the diagnostic helper and the check command.
+!src/python/*.py
+!src/python/messages.json
+!src/python/rules/*.py
+!src/python/pmg_profiler/*.py
+# Of the bundled packages, only their Python files and their dist-info folders (licences).
+!src/python/libs/**/*.py
+!src/python/libs/*.dist-info/**
+
+# The Rust server, present only in a platform-specific package (see docs/05-build-and-release.md).
+!bin/guardian-server
+!bin/guardian-server.exe
+
+# A `!` line wins over every exclude line in vsce, so the lines above name file types, never whole
+# folders: a folder would bring back its __pycache__ and tool files (uv writes libs/.lock).

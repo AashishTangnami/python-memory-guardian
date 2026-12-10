@@ -13,5 +13,7 @@ __pycache__/
 /examples/profiling-workloads/**/*_output/
 # Local run output: acceptance/overhead reports (tests/acceptance) and architecture-tool snapshots
 /.validation/
+# Other projects copied in for local trials. They can hold credentials: never commit or package them.
+/example_docker_file/
 /.archify/
 /images

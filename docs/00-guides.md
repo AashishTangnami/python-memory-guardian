@@ -10,6 +10,7 @@ Choose the guide for the task you are doing. Each topic has one home.
 | Build, test, debug, or change the source | [Developer setup](04-developer-setup.md) |
 | Package a VSIX, install it locally or for a team, or publish to the Marketplace | [Build, install and release](05-build-and-release.md) |
 | Look up a warning and its rule | [Rules reference](06-rules.md) |
+| Set rule levels for a project, declare rules of your own, and check files in CI | [Project policy](08-project-policy.md) |
 | Run the profiler from a terminal, and its options and exit codes | [Profiler command line](reference/cli.md) |
 | Limit profiling memory and understand budget stops | [Memory guard](memory-guard.md) |
 | Read `.pmg/profile.json` from a script | [Profile format](reference/profile-format.md) |

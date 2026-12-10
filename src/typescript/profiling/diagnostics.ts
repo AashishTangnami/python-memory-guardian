@@ -1,4 +1,7 @@
-/** Severity adjustment of the static diagnostics: hot lines up, cold lines down, with measured evidence. */
+/**
+ * Severity adjustment of the static diagnostics: hot lines up, cold lines down, with measured evidence.
+ * Findings whose level the project policy set keep that level.
+ */
 import * as vscode from "vscode";
 import { Freshness, ProfileIndex } from "../profile/index";
 import { evidence } from "../profile/labels";
@@ -12,6 +15,11 @@ export interface DiagnosticsContext {
   docState: (doc: vscode.TextDocument) => Freshness;
   /** New findings arrived for a document. */
   published: (uri: vscode.Uri) => void;
+}
+
+/** True when the project policy set this finding's level (`data.level_source` from the server). */
+function levelSetByPolicy(d: vscode.Diagnostic): boolean {
+  return (d as { data?: { level_source?: unknown } | null }).data?.level_source === "policy";
 }
 
 export class StaticDiagnostics {
@@ -34,8 +42,10 @@ export class StaticDiagnostics {
       const ln = d.range.start.line + 1;
       const e = idx.line(uri.fsPath, ln);
       const h = heat(e, idx.profile.memory_mode, th, idx.insideSampledFunction(uri.fsPath, ln), idx.profile);
-      const out = new vscode.Diagnostic(d.range, evidence(e, h, idx.profile) + d.message,
-        adjustSeverity(d.severity, h) as vscode.DiagnosticSeverity);
+      // A level that the project policy set is the project's decision: the profile adds its
+      // evidence to the message but does not raise or lower that severity.
+      const severity = levelSetByPolicy(d) ? d.severity : adjustSeverity(d.severity, h) as vscode.DiagnosticSeverity;
+      const out = new vscode.Diagnostic(d.range, evidence(e, h, idx.profile) + d.message, severity);
       out.code = d.code;
       out.source = d.source;
       out.relatedInformation = d.relatedInformation;
