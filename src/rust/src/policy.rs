@@ -304,9 +304,24 @@ pub(crate) fn load(text: &str) -> (Policy, Vec<String>) {
         }
     }
 
+    // `exclude`: files that pmg_check.py leaves out (= rules/policy.py). The server checks the patterns
+    // and does not use them: the editor analyses the files you open.
+    if let Some(value) = top.get("exclude") {
+        match value.as_array() {
+            None => problems.push("`exclude` must be a list of glob patterns".into()),
+            Some(patterns) => {
+                for (i, pattern) in patterns.iter().enumerate() {
+                    if !matches!(pattern.as_str(), Some(p) if !p.is_empty()) {
+                        problems.push(format!("`exclude[{i}]` must be a non-empty glob pattern"));
+                    }
+                }
+            }
+        }
+    }
+
     // `$schema` is what editors add to name a JSON schema; it is accepted and not read.
     for key in unknown_keys(top, &["$schema", "version", "rules", "suppression", "names", "disallowed_calls",
-                                   "required_arguments"]) {
+                                   "required_arguments", "exclude"]) {
         problems.push(format!("unknown key `{key}`"));
     }
     (policy, problems)

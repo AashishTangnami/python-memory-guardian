@@ -47,6 +47,9 @@ class Sampler:
         self.stack_dropped_s = 0.0
         self.stack_depth_limited = False
         self.sampler_error: str | None = None
+        # Service mode samples only some threads (the calling thread and threads started during the
+        # call); None samples every thread, as for a script.
+        self.only_threads: Callable[[int], bool] | None = None
         # Reading another thread's frames is safe only while this thread holds the GIL, because the
         # owner cannot run and change them. A free-threaded build gives no such guarantee: the owner
         # keeps running, and f_lineno/f_back read memory it changes or frees (measured: crashes in
@@ -187,8 +190,9 @@ class Sampler:
                 current_frames = sys._current_frames()
             else:
                 names, current_frames = {}, {}
+            only = self.only_threads
             for ident, frame in current_frames.items():
-                if ident == me:
+                if ident == me or (only is not None and not only(ident)):
                     continue
                 if ident not in self._clocks:
                     self._clocks[ident] = thread_cpu_clock(ident)

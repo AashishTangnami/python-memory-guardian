@@ -18,8 +18,8 @@
         },
         "required_arguments": [
           {
-            "id": "${3:requests-timeout}",
-            "call": "${4:requests.get}",
+            "id": "${3:subprocess-timeout}",
+            "call": "${4:subprocess.run}",
             "arguments": ["${5:timeout}"]
           }
         ]
@@ -39,6 +39,36 @@
       "type": "object",
       "description": "Level per rule code or rule group. A code wins over its group. A rule that is not named keeps its built-in level.",
       "properties": {
+        "cpu-bound": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `cpu-bound.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `cpu-bound.*` rule, unless a rule is named itself."
+        },
+        "cpu-bound.pandas-apply-rows": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `cpu-bound.pandas-apply-rows`.",
+          "markdownDescription": "Level for the rule `cpu-bound.pandas-apply-rows`."
+        },
+        "cpu-bound.pandas-iterrows": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `cpu-bound.pandas-iterrows`.",
+          "markdownDescription": "Level for the rule `cpu-bound.pandas-iterrows`."
+        },
+        "cpu-bound.polars-map-elements": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `cpu-bound.polars-map-elements`.",
+          "markdownDescription": "Level for the rule `cpu-bound.polars-map-elements`."
+        },
+        "cpu-bound.spark-python-udf": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `cpu-bound.spark-python-udf`.",
+          "markdownDescription": "Level for the rule `cpu-bound.spark-python-udf`."
+        },
+        "cpu-bound.strptime-loop": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `cpu-bound.strptime-loop`.",
+          "markdownDescription": "Level for the rule `cpu-bound.strptime-loop`."
+        },
         "cyclic-reference": {
           "$ref": "#/definitions/level",
           "description": "Level for the rule `cyclic-reference`.",
@@ -63,6 +93,21 @@
           "$ref": "#/definitions/level",
           "description": "Level for the rule `heap-inflation`.",
           "markdownDescription": "Level for the rule `heap-inflation`."
+        },
+        "io-wait": {
+          "$ref": "#/definitions/level",
+          "description": "Level for every `io-wait.*` rule, unless a rule is named itself.",
+          "markdownDescription": "Level for every `io-wait.*` rule, unless a rule is named itself."
+        },
+        "io-wait.client-in-loop": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `io-wait.client-in-loop`.",
+          "markdownDescription": "Level for the rule `io-wait.client-in-loop`."
+        },
+        "io-wait.http-no-timeout": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `io-wait.http-no-timeout`.",
+          "markdownDescription": "Level for the rule `io-wait.http-no-timeout`."
         },
         "memory-swell": {
           "$ref": "#/definitions/level",
@@ -109,6 +154,16 @@
           "description": "Level for the rule `memory-swell.method-cache`.",
           "markdownDescription": "Level for the rule `memory-swell.method-cache`."
         },
+        "memory-swell.module-growth": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.module-growth`.",
+          "markdownDescription": "Level for the rule `memory-swell.module-growth`."
+        },
+        "memory-swell.mutable-default": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.mutable-default`.",
+          "markdownDescription": "Level for the rule `memory-swell.mutable-default`."
+        },
         "memory-swell.recompile-loop": {
           "$ref": "#/definitions/level",
           "description": "Level for the rule `memory-swell.recompile-loop`.",
@@ -118,6 +173,16 @@
           "$ref": "#/definitions/level",
           "description": "Level for the rule `memory-swell.setdefault-loop`.",
           "markdownDescription": "Level for the rule `memory-swell.setdefault-loop`."
+        },
+        "memory-swell.spark-to-pandas": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.spark-to-pandas`.",
+          "markdownDescription": "Level for the rule `memory-swell.spark-to-pandas`."
+        },
+        "memory-swell.to-dict-records": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `memory-swell.to-dict-records`.",
+          "markdownDescription": "Level for the rule `memory-swell.to-dict-records`."
         },
         "memory-swell.unbounded-cache": {
           "$ref": "#/definitions/level",
@@ -208,6 +273,11 @@
           "$ref": "#/definitions/level",
           "description": "Level for the rule `text-inflation.whole-file`.",
           "markdownDescription": "Level for the rule `text-inflation.whole-file`."
+        },
+        "text-inflation.whole-object": {
+          "$ref": "#/definitions/level",
+          "description": "Level for the rule `text-inflation.whole-object`.",
+          "markdownDescription": "Level for the rule `text-inflation.whole-object`."
         }
       },
       "patternProperties": {
@@ -240,11 +310,20 @@
             "anyOf": [
               {
                 "enum": [
+                  "cpu-bound",
+                  "cpu-bound.pandas-apply-rows",
+                  "cpu-bound.pandas-iterrows",
+                  "cpu-bound.polars-map-elements",
+                  "cpu-bound.spark-python-udf",
+                  "cpu-bound.strptime-loop",
                   "cyclic-reference",
                   "frame-retention",
                   "frame-retention.stored-exception",
                   "gc-cycle-risk",
                   "heap-inflation",
+                  "io-wait",
+                  "io-wait.client-in-loop",
+                  "io-wait.http-no-timeout",
                   "memory-swell",
                   "memory-swell.concat-loop",
                   "memory-swell.deepcopy-loop",
@@ -254,8 +333,12 @@
                   "memory-swell.list-extend-loop",
                   "memory-swell.list-once",
                   "memory-swell.method-cache",
+                  "memory-swell.module-growth",
+                  "memory-swell.mutable-default",
                   "memory-swell.recompile-loop",
                   "memory-swell.setdefault-loop",
+                  "memory-swell.spark-to-pandas",
+                  "memory-swell.to-dict-records",
                   "memory-swell.unbounded-cache",
                   "memory-swell.unbounded-queue",
                   "pointer-chasing",
@@ -273,7 +356,8 @@
                   "task-retention.asyncio-task",
                   "text-inflation",
                   "text-inflation.concat",
-                  "text-inflation.whole-file"
+                  "text-inflation.whole-file",
+                  "text-inflation.whole-object"
                 ]
               },
               {
@@ -399,6 +483,15 @@
             "markdownDescription": "Level of this rule's findings. Default: `warning`. An entry for `policy.<id>` or `policy` in `rules` takes precedence."
           }
         }
+      }
+    },
+    "exclude": {
+      "type": "array",
+      "description": "Files that the check command (pmg_check.py) leaves out, as glob patterns. A pattern matches the path relative to the folder of this file, or the name of any folder or file in that path: `tests` leaves out every folder named tests, `*_test.py` such files, `integrations/{{*` a template folder. The editor still analyses a file that you open.",
+      "markdownDescription": "Files that the check command (pmg_check.py) leaves out, as glob patterns. A pattern matches the path relative to the folder of this file, or the name of any folder or file in that path: `tests` leaves out every folder named tests, `*_test.py` such files, `integrations/{{*` a template folder. The editor still analyses a file that you open.",
+      "items": {
+        "type": "string",
+        "minLength": 1
       }
     }
   },

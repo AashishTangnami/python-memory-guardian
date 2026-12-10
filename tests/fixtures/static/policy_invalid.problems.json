@@ -25,5 +25,7 @@
   "`suppression.forbid`: unknown rule or group `nope`",
   "`suppression.forbid[2]` must be a rule code or group",
   "`suppression`: unknown key `more`",
+  "`exclude[1]` must be a non-empty glob pattern",
+  "`exclude[2]` must be a non-empty glob pattern",
   "unknown key `surprise`"
 ]

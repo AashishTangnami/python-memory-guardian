@@ -63,8 +63,14 @@ class UserFiles:
     """Which source files are the user's code: under the root, and not the standard library,
     an installed package or the profiler. One answer per file name, computed once."""
 
-    def __init__(self, root: str):
-        self.root = _normalize(root).rstrip(os.sep) + os.sep
+    def __init__(self, root):
+        """`root`: one folder, or several (`--root` given more than once, one per repository). A folder
+        inside another adds nothing and is dropped."""
+        roots = [root] if isinstance(root, str) else list(root)
+        prefixes = sorted({_normalize(r).rstrip(os.sep) + os.sep for r in roots}, key=len)
+        self.roots: tuple = tuple(p for i, p in enumerate(prefixes)
+                                  if not any(p.startswith(q) for q in prefixes[:i]))
+        self.root = self.roots[0]       # the first folder, for callers that name one
         paths = sysconfig.get_paths()
         self.excluded = tuple({os.path.normcase(p).rstrip(os.sep) + os.sep for p in (
             paths.get("stdlib"), paths.get("platstdlib"), paths.get("purelib"), paths.get("platlib"))
@@ -78,7 +84,7 @@ class UserFiles:
                 hit = False
             else:
                 p = os.path.normcase(os.path.abspath(filename))
-                hit = (p.startswith(self.root) and not is_profiler_file(p)
+                hit = (p.startswith(self.roots) and not is_profiler_file(p)
                        and not p.startswith(self.excluded) and "site-packages" not in p)
             self._cache[filename] = hit
         return hit

@@ -44,7 +44,13 @@ implementation. RSS polling can overshoot, especially for sudden native
 allocation bursts. This is not a universal guarantee against system OOM.
 
 The guard exits with code 3 on a pressure or observation stop, or 130 on user
-interruption. It saves `<out>.guard.json` and a profile with `memory_guard`.
+interruption. On Ctrl+C or SIGTERM it does not kill the target at once: on
+POSIX it sends SIGINT to the target's process group and keeps polling, with the
+same budget and reserve, for up to 60 seconds while the target writes its
+profile. That profile, with its line data, becomes the result, with
+`stop_reason: "interrupted"`. A second interrupt, a budget or reserve stop, or
+the end of the 60 seconds kills the family as before. On Windows nothing is
+sent: a console Ctrl+C reaches the target directly. It saves `<out>.guard.json` and a profile with `memory_guard`.
 Without a completed profile, source attribution, Python allocation metrics and
 exit retention are unavailable. The remaining RSS evidence has process scope.
 An arbitrary nonzero exit does not prove an OOM. A budget stop does not prove a

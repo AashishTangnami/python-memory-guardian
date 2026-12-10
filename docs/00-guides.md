@@ -12,6 +12,7 @@ Choose the guide for the task you are doing. Each topic has one home.
 | Look up a warning and its rule | [Rules reference](06-rules.md) |
 | Set rule levels for a project, declare rules of your own, and check files in CI | [Project policy](08-project-policy.md) |
 | Run the profiler from a terminal, and its options and exit codes | [Profiler command line](reference/cli.md) |
+| Profile a running service or API, one profile per request | [Service mode](reference/cli.md#service-mode-one-profile-per-call), [in a container](03-container-setup.md#profile-a-service-that-runs-in-a-container) |
 | Limit profiling memory and understand budget stops | [Memory guard](memory-guard.md) |
 | Read `.pmg/profile.json` from a script | [Profile format](reference/profile-format.md) |
 | Understand how PMG works and how far to trust its numbers | [Technical description](07-technical-design.md) |

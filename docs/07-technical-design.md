@@ -27,6 +27,8 @@ Python keeps each value as a separate object in memory. Each object has a header
 | Memory swell | The program makes a full list when one item at a time is sufficient | `values = list(gen())`, then one loop over `values` |
 | Retention and leaks | Memory stays in use after the program does not need it | a cache that only grows |
 | Single-thread stalls | One thread blocks other work | a call that blocks, inside `async def` |
+| CPU-bound work | Python code runs once for each row or value, where the library has a faster form | `df.apply(f, axis=1)` |
+| I/O waits | The program waits for the network or opens new connections without need | `requests.get(url)` with no timeout |
 
 The static analysis finds the patterns. The profiler measures if the patterns cost memory or time in your program.
 
@@ -77,7 +79,7 @@ The facts make the messages specific. For example, a message gives the size of a
 
 ### 4.2 Rules
 
-PMG has 26 rule codes in 8 families. The [rules reference](06-rules.md) lists each code, its trigger, and how to stop one warning.
+PMG has 38 rule codes in 10 families. The [rules reference](06-rules.md) lists each code, its trigger, and how to stop one warning.
 
 A rule gives a warning only when its pattern is clear. For example, `memory-swell.list-once` gives no warning if the code uses `len()` on the list. It also gives no warning if the code gets an item by index or uses the list two times. Then the list is necessary.
 
@@ -206,6 +208,12 @@ The bookkeeping is the memory that `tracemalloc` itself uses to record each allo
 The peaks can occur at different times. Arenas, resident free pages and profiler memory can contribute to the residual. It is not a measured native allocation. PMG never assigns it to a Python line. It is unavailable after lost or scoped traces, or when RSS is unavailable.
 
 A snapshot copies every trace record into memory that `tracemalloc` does not trace and does not count as bookkeeping. The allocator can keep that memory resident after the snapshot. Thus PMG measures it. At the sample after each snapshot, PMG records the RSS change less the traced growth and the bookkeeping growth. The limit of this value is 2.5 times the bookkeeping at that snapshot. On macOS, 300,000 small dictionaries kept 25 to 66 MB; there is no measurement on Linux. PMG exposes a positive residual only above twice the largest tracer bookkeeping plus the largest snapshot memory that RSS kept. A smaller residual is ambiguous and is `null`, not zero. A reported residual still includes the snapshot memory. Native growth in the interval after a snapshot can increase the limit, by at most 2.5 times the bookkeeping at that snapshot; such a run reports `null` for a residual that is below the limit. The optional allocator backend provides separate native allocator evidence where its hooks work; see [allocator evidence](allocations.md).
+
+**Memory kept by the allocator.** After Python frees objects, the memory allocator keeps much of the memory for reuse. `pymalloc` releases an arena only when every block in it is free, and the C library's heap keeps freed pages too. Thus process memory can stay high when no Python object holds it. In precise mode PMG calculates:
+
+> kept ≈ RSS at end − RSS at start − traced memory at exit − 2 × largest tracer bookkeeping − snapshot memory
+
+If the kept value is 50 MB or more, Python freed 50 MB or more of its traced peak, and Python holds less than half of the kept value at exit, the report shows the kept value and advice. On macOS with Python 3.13, a program that built and freed 1.5 million small dictionaries kept 316.5 MB by this calculation. There is no measurement on Linux. The value is a process observation. It has no allocating line.
 
 ### 5.7 Allocation by call path
 
@@ -347,11 +355,11 @@ Other limits:
 - The tests use only CPython. PMG has no tests on other Python interpreters.
 - A file gets no static warnings if one of its expressions has more than approximately 400 levels. Only generated code has such expressions, for example 500 values that one expression adds.
 - Before Python 3.11, code objects do not have qualified names. Then the profiler gets names such as `Service.handle` from the source file.
-- The profiler runs a script file. It does not run `python -m module` directly. Use a small script that starts your module.
-- `docker stop` sends the signal SIGTERM. The profiler does not catch this signal. Thus a profile is lost when a container stops this way. Stop the program with Ctrl+C (SIGINT) to keep the profile.
+- The profiler runs a script file, or a module with `-m`. It does not start a console command such as `gunicorn` or `celery`, and it does not attach to a process that runs already. For a service, use service mode: environment variables and a startup hook profile each call of one function in the running process.
+- The profiler writes the profile on Ctrl+C (SIGINT) and on SIGTERM, for example `docker stop`. Docker kills the container 10 seconds after SIGTERM. If the profile takes longer to write, it is lost. Use `docker stop -t 60`.
 - A C call that holds the GIL, for example `[0] * 20_000_000`, can show on the next line. The sampler can run only after the call returns. The function totals are correct.
 - In a server that runs many short request threads, time and memory growth can show on the main thread, not on the request handler. `held` memory shows the correct line.
-- Your project code is the code under the workspace folder. PMG treats code in a different repository as library code.
+- Your project code is the code under the workspace folders. PMG treats code in a repository that is not open in the workspace as library code. From a terminal, give `--root` once for each folder.
 - Container mode is necessary only for Docker or Docker Compose when the editor runs on the host computer. Dev Containers, Codespaces, WSL and Remote-SSH run the extension inside the environment. They do not need container mode. See [Container setup](03-container-setup.md).
 
 ## 11. Tests

@@ -49,7 +49,7 @@ Every key is optional, and a repository without the file behaves as before. A fi
     {"id": "no-fetch-all", "call": "mycorp.db.fetch_all", "message": "Use mycorp.db.iter_rows().", "level": "error"}
   ],
   "required_arguments": [
-    {"id": "requests-timeout", "call": "requests.get", "arguments": ["timeout"], "level": "error"}
+    {"id": "subprocess-timeout", "call": "subprocess.run", "arguments": ["timeout"], "level": "error"}
   ]
 }
 ```
@@ -62,6 +62,7 @@ The editor checks the file against a schema while you type, offers completion fo
 | `suppression` | require a reason in `ignore` comments, or forbid them for some rules | [Suppression comments](#suppression-comments) |
 | `names` | add your own blocking functions and queue classes to two built-in rules | [Names from your code](#names-from-your-code) |
 | `disallowed_calls`, `required_arguments` | declare rules of your own for calls | [Rules of your own](#rules-of-your-own) |
+| `exclude` | files that the check command leaves out | [Leave files out of the check](#leave-files-out-of-the-check) |
 
 ## Which file applies
 
@@ -123,19 +124,38 @@ Write each name in full, as the module path and the name: `mycorp.http.fetch_pag
 | Key | Required | Meaning |
 |---|---|---|
 | `id` | yes | lowercase letters, digits and hyphens; unique in the file. The finding's code is `policy.<id>` |
-| `call` | yes | the full name of the function, such as `requests.get` |
+| `call` | yes | the full name of the function, such as `subprocess.run` |
 | `arguments` | yes, for `required_arguments` | keyword arguments that the call must pass |
 | `message` | no | your text for the finding. Without it the finding says that the call is not allowed, or names the missing arguments |
 | `level` | no | default `warning` |
 
-A finding of your own rule reads `Project policy `requests-timeout`: requests.get() must pass `timeout=`.` Its code belongs to the group `policy`, so `rules`, `suppression.forbid` and `ignore[...]` can name `policy` or `policy.<id>`.
+A finding of your own rule reads `Project policy `subprocess-timeout`: subprocess.run() must pass `timeout=`.` Its code belongs to the group `policy`, so `rules`, `suppression.forbid` and `ignore[...]` can name `policy` or `policy.<id>`.
 
 What these rules can and cannot see:
 
-- They match the name after import aliases are resolved, in one file. `import requests as rq` then `rq.get(url)` matches `requests.get`.
-- A method call on an object does not match: `session.get(url)` is not `requests.get`, because the analysis does not know the type of `session`.
-- A name that the file binds locally (a parameter or variable named `requests`) does not match.
+- They match the name after import aliases are resolved, in one file. `import subprocess as sp` then `sp.run(cmd)` matches `subprocess.run`.
+- A method call on an object does not match: `runner.run(cmd)` is not `subprocess.run`, because the analysis does not know the type of `runner`.
+- A name that the file binds locally (a parameter or variable named `subprocess`) does not match.
+- Some checks are built in and need no rule of your own. For example, `io-wait.http-no-timeout` already reports a `requests` call without `timeout=`; see the [rules reference](06-rules.md#performance-and-data-engineering-rules).
 - `required_arguments` counts keyword arguments only. An argument passed by position counts as missing, and a call with `**options` is not reported because the analysis cannot see what it passes.
+
+## Leave files out of the check
+
+`exclude` is a list of glob patterns. The [check command](#check-from-the-command-line) leaves out a file when a pattern matches its path relative to the folder of the policy file, or the name of any folder or file in that path:
+
+```json
+{
+  "exclude": ["tests", "*_test.py", "integrations/{{*"]
+}
+```
+
+| Pattern | Leaves out |
+|---|---|
+| `tests` | every folder named `tests`, at any depth |
+| `*_test.py` | every file whose name ends in `_test.py` |
+| `integrations/{{*` | the folders in `integrations` whose name starts with `{{`, such as a cookiecutter template, which is not Python until it is rendered |
+
+Use `/` in patterns, also on Windows. `*` matches any characters, `/` included. Case follows the platform: Windows ignores it. The editor still analyses a file that you open; `exclude` applies only to the check command. The command option `--exclude` does the same for one run.
 
 ## Problems in the policy file
 
@@ -161,23 +181,24 @@ python path/to/src/python/pmg_check.py
 Without arguments it checks the Python files in the current folder and below. It prints one line per finding and ends with one line that states the result:
 
 ```
-app/api.py:5:12: error policy.requests-timeout fetch() — Project policy `requests-timeout`: requests.get() must pass `timeout=`.
 app/db.py:2:16: warning heap-inflation load() › `cur` — ⚠️ Heap Inflation candidate (CPython 3.13.0): fetchall() materializes the remaining result rows at once. [...]
+app/jobs.py:5:12: error policy.subprocess-timeout export() — Project policy `subprocess-timeout`: subprocess.run() must pass `timeout=`.
 Files checked: 2. Findings: error 1, warning 1. Result: fail, 1 at or above error.
 ```
 
-(The second message is shortened here; the command prints the whole text on one line.)
+(The first message is shortened here; the command prints the whole text on one line.)
 
 The findings go to standard output. Problems (a file that cannot be analysed, a policy entry that cannot be used) and the result line go to standard error.
 
 ```
-python path/to/src/python/pmg_check.py [--policy FILE] [--fail-on LEVEL] [--format text|json] [PATH ...]
+python path/to/src/python/pmg_check.py [--policy FILE] [--fail-on LEVEL] [--format text|json] [--exclude GLOB ...] [PATH ...]
 ```
 
 | Option | Effect |
 |---|---|
 | `PATH` | a Python file, or a folder searched for `*.py` files; the default is the current folder. In a folder search, folders whose name starts with `.`, and `node_modules`, `venv` and `__pycache__`, are skipped. A file that you name is analysed whatever its name, and a file named twice is analysed once |
 | `--policy FILE` | use this policy for every file. Without it, each file uses the nearest `.memory-guardian.json` above it |
+| `--exclude GLOB` | leave out files and folders that match, relative to the `PATH` they were found under; a file named as a `PATH` is matched relative to the current folder. Repeat it for several patterns. The policy's [`exclude`](#leave-files-out-of-the-check) list applies too, and the result line then says how many files it left out |
 | `--fail-on LEVEL` | the lowest level that fails the run: `hint`, `info`, `warning` or `error` (default `error`). Findings below it are printed and do not fail the run |
 | `--format` | `text` (default): one line per finding, `path:line:column: level code message`. `json`: a list of objects with `path`, `line`, `column`, `end_line`, `end_column`, `level`, `code` and `message`. Lines and columns start at 1, and columns count characters |
 

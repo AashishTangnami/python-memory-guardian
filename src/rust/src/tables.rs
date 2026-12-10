@@ -37,6 +37,20 @@ pub(crate) const CONCAT_SEQUENCE_CALLS: &[&str] = &["pandas.concat", "numpy.conc
     "numpy.hstack"];
 pub(crate) const CONCAT_FIRST_ARG_CALLS: &[&str] = &["numpy.append"];
 pub(crate) const STORE_METHODS: &[&str] = &["append", "appendleft", "add"];
+
+// Performance and data-engineering rules (= rules/tables.py).
+pub(crate) const HTTP_CALLS: &[&str] = &["requests.get", "requests.post", "requests.put", "requests.patch",
+    "requests.delete", "requests.head", "requests.options", "requests.request"];
+pub(crate) const CLIENT_CTORS: &[&str] = &["sqlalchemy.create_engine", "boto3.client", "boto3.resource",
+    "requests.Session", "httpx.Client", "httpx.AsyncClient", "pymongo.MongoClient",
+    "azure.storage.blob.BlobServiceClient", "azure.storage.blob.BlobServiceClient.from_connection_string"];
+pub(crate) const SPARK_UDF: &str = "pyspark.sql.functions.udf";
+pub(crate) const STRPTIME: &str = "datetime.datetime.strptime";
+pub(crate) const GROW_METHODS: &[&str] = &["append", "appendleft", "add", "update", "extend", "extendleft",
+    "setdefault", "insert"];
+pub(crate) const SHRINK_METHODS: &[&str] = &["pop", "popleft", "popitem", "clear", "remove", "discard"];
+pub(crate) const EMPTY_CONTAINER_CALLS: &[&str] = &["list", "dict", "set", "collections.OrderedDict",
+    "collections.deque", "collections.defaultdict"];
 // Evidence strength and fix safety of every rule code, for the diagnostic `data` payload
 // (docs/06-rules.md); the meaning of each value is in src/python/rules/tables.py.
 pub(crate) const RULE_TRAITS: &[(&str, &str, &str)] = &[
@@ -66,6 +80,18 @@ pub(crate) const RULE_TRAITS: &[(&str, &str, &str)] = &[
     ("single-thread-stall.async-blocking", "structural", "maybe-incorrect"),
     ("single-thread-stall.list-membership", "structural", "maybe-incorrect"),
     ("single-thread-stall.cpu-thread", "structural", "manual"),
+    ("cpu-bound.pandas-iterrows", "syntactic", "manual"),
+    ("cpu-bound.pandas-apply-rows", "syntactic", "manual"),
+    ("cpu-bound.polars-map-elements", "syntactic", "manual"),
+    ("cpu-bound.spark-python-udf", "syntactic", "manual"),
+    ("cpu-bound.strptime-loop", "structural", "manual"),
+    ("memory-swell.spark-to-pandas", "syntactic", "manual"),
+    ("memory-swell.to-dict-records", "syntactic", "manual"),
+    ("memory-swell.module-growth", "structural", "manual"),
+    ("memory-swell.mutable-default", "structural", "maybe-incorrect"),
+    ("text-inflation.whole-object", "syntactic", "manual"),
+    ("io-wait.http-no-timeout", "syntactic", "maybe-incorrect"),
+    ("io-wait.client-in-loop", "structural", "maybe-incorrect"),
 ];
 // A code that is missing above still gets a payload, with the weaker claim in both fields.
 pub(crate) const DEFAULT_TRAITS: (&str, &str) = ("syntactic", "manual");

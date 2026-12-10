@@ -184,7 +184,8 @@ def _run_metadata(p, script: str) -> dict:
                        "reason": monitor.reason,
                        "dropped_line_events": monitor.dropped},
         "run": {"argv": p.argv, "started_at": p.started_at, "platform": sys.platform,
-                "command": p.command, "cwd": p.cwd},
+                "command": p.command, "cwd": p.cwd, "roots": [r.rstrip(os.sep) or os.sep for r in p.users.roots],
+                **({"service": p.service} if getattr(p, "service", None) else {})},
         "process_id": os.getpid(),
         "memory_attribution": "process-observation",
         "memory_snapshot_at_exit": p.memory_snapshot_at_exit,
@@ -215,6 +216,9 @@ def _memory_metadata(p, peak_idx, residual) -> dict:
         "trace_function": ({"name": p.trace_function, "calls": p.trace.calls,
                             "traced_s": round(memory.traced_s, 4)} if p.trace_function else None),
         "peak_traced_mb": round(memory.peak_traced / 1e6, 3) if p.mode == "precise" else None,
+        # The most RSS that one tracemalloc snapshot was seen to leave resident (profiler memory). The
+        # extension subtracts it, with twice the bookkeeping, before it calls RSS "kept by the allocator".
+        "snapshot_kept_mb": round(memory.snap_rss_max / 1e6, 3) if p.mode == "precise" else None,
         "rss_start_mb": round(p.rss0 / 1e6, 3) if p.rss0 else None,
         "rss_end_mb": round(p.rss1 / 1e6, 3) if p.rss1 else None,
         "rss_peak_mb": round(max(sampler.rss_max, p.rss1 or 0) / 1e6, 3) if sampler.rss_kind else None,

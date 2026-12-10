@@ -8,7 +8,8 @@ import { enclosingFunction, splitArgs } from "./runOptions";
 
 export interface RunnerContext {
   ctx: vscode.ExtensionContext;
-  interpreter: () => string;
+  /** The Python for a file: see language/interpreter.ts. */
+  interpreter: (file?: vscode.Uri) => string;
   container: () => ContainerConfig | undefined;
   /** Called just before the task starts. */
   started: () => void;
@@ -60,6 +61,9 @@ export async function runProfiler({ ctx, interpreter, container, started }: Runn
   const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
   const root = folder?.uri.fsPath ?? path.dirname(file);
   const out = path.join(root, ".pmg", "profile.json");
+  // Every workspace folder counts as your code, the file's own first: a framework opened beside the
+  // integration that uses it is then measured too, not treated as a library.
+  const roots = [root, ...(vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath).filter((p) => p !== root)];
   const frames = Math.max(1, Math.min(64, cfg.get<number>("frames", 2)));
   const monitoring = cfg.get<string>("monitoring", "off") === "lines" ? "lines" : "off";
   const evidenceArgs = ['--allocation-backend', cfg.get<string>('allocationBackend', 'sampled')];
@@ -78,7 +82,7 @@ export async function runProfiler({ ctx, interpreter, container, started }: Runn
       const c = (p: string) => toContainer(p, cc.mappings);
       const cmd = containerCommand(cc, c(staged),
         ["--memory", picked.mode, "--frames", String(frames), "--monitoring", monitoring, ...evidenceArgs, ...scope,
-          "--root", c(root), "--out", c(out), c(file), ...scriptArgs]);
+          ...rootArgs(roots, c), "--out", c(out), c(file), ...scriptArgs]);
       exec = new vscode.ProcessExecution(cmd.command, cmd.args, { cwd: root });
     } catch (e) {
       vscode.window.showErrorMessage(`Python Memory Guardian (container mode): ${e}`);
@@ -93,13 +97,28 @@ export async function runProfiler({ ctx, interpreter, container, started }: Runn
     }
     const args = [ctx.asAbsolutePath(path.join(PYTHON_DIR, "pmg_profile.py")),
       "--memory", picked.mode, "--frames", String(frames), "--monitoring", monitoring, ...evidenceArgs, ...scope,
-      "--root", root, "--out", out, file, ...scriptArgs];
+      ...rootArgs(roots, (p) => p), "--out", out, file, ...scriptArgs];
     // ProcessExecution: no shell, so paths with spaces need no quoting on any OS.
-    exec = new vscode.ProcessExecution(interpreter(), args, { cwd: path.dirname(file) });
+    exec = new vscode.ProcessExecution(interpreter(editor.document.uri), args, { cwd: path.dirname(file) });
   }
   const task = new vscode.Task({ type: "pmg-profile" }, folder ?? vscode.TaskScope.Workspace,
     `Profile ${path.basename(file)}`, "Python Memory Guardian", exec);
   task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, clear: true };
   started();
   await vscode.tasks.executeTask(task);
+}
+
+/**
+ * `--root` for each folder, as the profiler sees it. The first is the file's own folder, which must map
+ * (its .pmg folder holds the output); another folder that no container path mapping covers is left out.
+ */
+export function rootArgs(roots: string[], map: (p: string) => string): string[] {
+  return roots.flatMap((root, i) => {
+    try {
+      return ["--root", map(root)];
+    } catch (e) {
+      if (i === 0) throw e;
+      return [];
+    }
+  });
 }

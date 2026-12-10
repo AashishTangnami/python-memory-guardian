@@ -25,7 +25,7 @@ import rules
 
 DEBOUNCE_SECONDS = 0.35
 
-server = LanguageServer("python-memory-guardian", "1.5.4")  # keep in step with package.json
+server = LanguageServer("python-memory-guardian", "1.9.2")  # keep in step with package.json
 FACTS: dict = {}
 POLICIES: list = []          # rules.policy.Entry, one per policy file the client sent
 _pending: dict[str, asyncio.TimerHandle] = {}

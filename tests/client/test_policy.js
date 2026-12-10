@@ -296,7 +296,7 @@ const sent = policies => policies.map(p => [p.uri, p.path]);
   const selectors = [...new Set([...codes, ...codes.map(code => code.split('.')[0]), 'policy'])].sort();
   const { rules, suppression, names, disallowed_calls: disallowed, required_arguments: required } = schema.properties;
   assert.deepStrictEqual(Object.keys(schema.properties).sort(),
-    ['$schema', 'disallowed_calls', 'names', 'required_arguments', 'rules', 'suppression', 'version']);
+    ['$schema', 'disallowed_calls', 'exclude', 'names', 'required_arguments', 'rules', 'suppression', 'version']);
   assert.strictEqual(schema.additionalProperties, false, 'an unknown top-level key is flagged, as the servers report it');
   assert.strictEqual(schema.properties.version.const, 1);
   assert.deepStrictEqual(schema.definitions.level.enum, ['off', 'hint', 'info', 'warning', 'error']);

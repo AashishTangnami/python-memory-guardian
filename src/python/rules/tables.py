@@ -65,6 +65,23 @@ CONCAT_FIRST_ARG_CALLS = {"numpy.append"}
 # Methods that add their one argument to a collection.
 STORE_METHODS = {"append", "appendleft", "add"}
 
+# Performance and data-engineering rules (cpu-bound.*, io-wait.*, and their memory-swell and
+# text-inflation members). Names are resolved through the file's imports, as for every rule.
+HTTP_CALLS = {"requests." + m for m in ("get", "post", "put", "patch", "delete", "head", "options", "request")}
+CLIENT_CTORS = {
+    "sqlalchemy.create_engine", "boto3.client", "boto3.resource", "requests.Session", "httpx.Client",
+    "httpx.AsyncClient", "pymongo.MongoClient", "azure.storage.blob.BlobServiceClient",
+    "azure.storage.blob.BlobServiceClient.from_connection_string",
+}
+SPARK_UDF = "pyspark.sql.functions.udf"
+STRPTIME = "datetime.datetime.strptime"
+# memory-swell.module-growth: calls that add to a container, and calls that take from it.
+GROW_METHODS = {"append", "appendleft", "add", "update", "extend", "extendleft", "setdefault", "insert"}
+SHRINK_METHODS = {"pop", "popleft", "popitem", "clear", "remove", "discard"}
+# Constructors of an empty container: a call with no argument (defaultdict: its factory only).
+EMPTY_CONTAINER_CALLS = {"list", "dict", "set", "collections.OrderedDict", "collections.deque",
+                         "collections.defaultdict"}
+
 # Evidence strength and fix safety of every rule code, for the diagnostic `data` payload
 # (docs/06-rules.md). Strength: "syntactic" = one call or expression decided the finding;
 # "structural" = the rule also checked the code around it in the same file (an enclosing loop,
@@ -101,6 +118,18 @@ RULE_TRAITS = {
     "single-thread-stall.async-blocking": (STRUCTURAL, MAYBE_INCORRECT),
     "single-thread-stall.list-membership": (STRUCTURAL, MAYBE_INCORRECT),
     "single-thread-stall.cpu-thread": (STRUCTURAL, MANUAL),
+    "cpu-bound.pandas-iterrows": (SYNTACTIC, MANUAL),
+    "cpu-bound.pandas-apply-rows": (SYNTACTIC, MANUAL),
+    "cpu-bound.polars-map-elements": (SYNTACTIC, MANUAL),
+    "cpu-bound.spark-python-udf": (SYNTACTIC, MANUAL),
+    "cpu-bound.strptime-loop": (STRUCTURAL, MANUAL),
+    "memory-swell.spark-to-pandas": (SYNTACTIC, MANUAL),
+    "memory-swell.to-dict-records": (SYNTACTIC, MANUAL),
+    "memory-swell.module-growth": (STRUCTURAL, MANUAL),
+    "memory-swell.mutable-default": (STRUCTURAL, MAYBE_INCORRECT),
+    "text-inflation.whole-object": (SYNTACTIC, MANUAL),
+    "io-wait.http-no-timeout": (SYNTACTIC, MAYBE_INCORRECT),
+    "io-wait.client-in-loop": (STRUCTURAL, MAYBE_INCORRECT),
 }
 # A code that is missing above still gets a payload, with the weaker claim in both fields.
 DEFAULT_TRAITS = (SYNTACTIC, MANUAL)

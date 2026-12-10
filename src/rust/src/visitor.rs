@@ -169,6 +169,7 @@ impl<'t, 's> Visitor<'t, 's> {
         match n.kind() {
             "function_definition" => {
                 self.check_cache_decorators(n);
+                self.check_mutable_defaults(n);
                 if let Some(params) = field(n, "parameters") { self.visit(params); }
                 let saved = self.state();
                 let base = self.class_parent.as_deref().cloned().unwrap_or_else(|| saved.clone());
@@ -382,6 +383,9 @@ impl<'t, 's> Visitor<'t, 's> {
     fn check_cache_decorators(&mut self, def: Node<'t>) {
         let src = self.src;
         for d in decorators(def) {
+            if d.kind() != "call" && self.q(d) == SPARK_UDF {
+                self.add(d, "cpu-bound.spark-python-udf", W, vec![]); // bare @udf; @udf(...) is a call
+            }
             let unbounded = self.q(d) == "functools.cache"
                 || (d.kind() == "call"
                     && callee(d).is_some_and(|f| self.q(f) == "functools.lru_cache")
@@ -531,6 +535,7 @@ impl<'t, 's> Visitor<'t, 's> {
         if *self.async_stack.last().unwrap_or(&false) && blocking {
             self.add(f, "single-thread-stall.async-blocking", W, vec![("call", format!("{q}()"))]);
         }
+        self.check_performance(f, &q, &args, &kws);
         if THREAD_CTORS.contains(&q.as_str()) {
             if let Some(t) = kwarg(&kws, "target", src) {
                 self.check_thread_target(t);
@@ -562,6 +567,112 @@ impl<'t, 's> Visitor<'t, 's> {
                             });
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// A mutable default that the function grows (= rules/visitor.py `_check_mutable_defaults`). Quiet
+    /// when the function rebinds the parameter or only reads it.
+    fn check_mutable_defaults(&mut self, def: Node<'t>) {
+        let src = self.src;
+        let Some(params) = field(def, "parameters") else { return };
+        let body = scope_nodes(def);
+        for p in named_children(params) {
+            if !matches!(p.kind(), "default_parameter" | "typed_default_parameter") {
+                continue;
+            }
+            let (Some(name_node), Some(value)) = (field(p, "name"), field(p, "value")) else { continue };
+            if name_node.kind() != "identifier" || !mutable_literal(value, src) {
+                continue;
+            }
+            let name = txt(name_node, src);
+            let names = |n: Option<Node>| n.is_some_and(|x| x.kind() == "identifier" && txt(x, src) == name);
+            let (mut grown, mut rebound) = (false, false);
+            for &n in &body {
+                match n.kind() {
+                    "call" => {
+                        if callee(n).is_some_and(|cf| cf.kind() == "attribute"
+                            && GROW_METHODS.contains(&attr_name(cf, src)) && names(field(cf, "object")))
+                        {
+                            grown = true;
+                        }
+                    }
+                    // `acc[key] = value`
+                    "subscript" if names(field(n, "value")) && stored(n) => grown = true,
+                    "import_statement" | "import_from_statement" => {
+                        if import_bindings(n, src).iter().any(|b| b == name) { rebound = true; }
+                    }
+                    "identifier" if txt(n, src) == name && is_variable(n) && !in_import(n) && is_binding(n) => {
+                        if outer(n).is_some_and(|o| o.kind() == "augmented_assignment" && same(field(o, "left"), n)) {
+                            grown = true; // `acc += rows` extends a list in place
+                        } else {
+                            rebound = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if grown && !rebound {
+                self.add_s(value, "memory-swell.mutable-default", W, vec![("name", name.into())], Some(name.into()));
+            }
+        }
+    }
+
+    /// cpu-bound.*, io-wait.* and the data-engineering memory rules (= rules/visitor.py
+    /// `_check_performance`). A call by name sits on the callee; a method sits on its name.
+    fn check_performance(&mut self, f: Node<'t>, q: &str, args: &[Node<'t>], kws: &[Node<'t>]) {
+        let src = self.src;
+        let splat = args.iter().any(|a| a.kind() == "dictionary_splat"); // a **mapping may pass anything
+        if HTTP_CALLS.contains(&q) && kwarg(kws, "timeout", src).is_none() && !splat {
+            self.add(f, "io-wait.http-no-timeout", W, vec![("call", format!("{q}()"))]);
+        }
+        if self.loop_depth > 0 && CLIENT_CTORS.contains(&q) {
+            self.add(f, "io-wait.client-in-loop", W, vec![("call", format!("{q}()"))]);
+        }
+        if q == SPARK_UDF {
+            self.add(f, "cpu-bound.spark-python-udf", W, vec![]);
+        }
+        if self.loop_depth > 0 && q == STRPTIME {
+            self.add(f, "cpu-bound.strptime-loop", I, vec![]);
+        }
+        if f.kind() != "attribute" {
+            return;
+        }
+        let Some(an) = field(f, "attribute") else { return };
+        let a = attr_name(f, src);
+        let obj = field(f, "object");
+        let recv = obj.and_then(|o| dotted(o, src));
+        let no_args = args.is_empty() && kws.is_empty();
+        if a == "iterrows" && no_args {
+            self.add_s(an, "cpu-bound.pandas-iterrows", W, vec![], recv.clone());
+        }
+        if a == "apply" && kwarg(kws, "axis", src).is_some_and(|v| is_int_literal(v, src, 1) || is_str_literal(v, src, "columns")) {
+            self.add_s(an, "cpu-bound.pandas-apply-rows", W, vec![], recv.clone());
+        }
+        if a == "map_elements" {
+            self.add_s(an, "cpu-bound.polars-map-elements", W, vec![], recv.clone());
+        }
+        let limited = obj.is_some_and(|o| o.kind() == "call"
+            && callee(o).is_some_and(|cf| cf.kind() == "attribute" && attr_name(cf, src) == "limit"));
+        if a == "toPandas" && !limited { // `.limit(n).toPandas()` is bounded
+            self.add_s(an, "memory-swell.spark-to-pandas", W, vec![], recv.clone());
+        }
+        if a == "to_dict" && (args.first().is_some_and(|x| is_str_literal(*x, src, "records"))
+            || kwarg(kws, "orient", src).is_some_and(|v| is_str_literal(v, src, "records")))
+        {
+            self.add_s(an, "memory-swell.to-dict-records", I, vec![], recv.clone());
+        }
+        if a == "readall" && no_args && !is_self(obj, src) {
+            self.add_s(an, "text-inflation.whole-object", I, vec![("call", "readall()".into())], recv.clone());
+        }
+        if a == "read" && no_args {
+            if let Some(o) = obj.filter(|o| o.kind() == "subscript") {
+                let mut cursor = o.walk();
+                let index: Vec<Node> = o.children_by_field_name("subscript", &mut cursor).collect();
+                if index.len() == 1 && is_str_literal(index[0], src, "Body") {
+                    let subj = field(o, "value").and_then(|v| dotted(v, src));
+                    self.add_s(an, "text-inflation.whole-object", I, vec![("call", "[\"Body\"].read()".into())], subj);
                 }
             }
         }

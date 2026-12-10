@@ -1,6 +1,6 @@
 # Static analysis rules
 
-Python Memory Guardian checks Python source as you type and reports memory and concurrency patterns that cost more than they appear to. This page lists every rule. For how the analysis works, see the [technical description](07-technical-design.md#4-static-analysis); for adding or changing a rule, see [developer setup](04-developer-setup.md#change-a-static-rule).
+Python Memory Guardian checks Python source as you type and reports memory, CPU, I/O and concurrency patterns that cost more than they appear to. This page lists every rule. For how the analysis works, see the [technical description](07-technical-design.md#4-static-analysis); for adding or changing a rule, see [developer setup](04-developer-setup.md#change-a-static-rule).
 
 ## Reading a warning
 
@@ -49,13 +49,25 @@ The diagnostic code is the key in `src/python/messages.json`. Both language serv
 | `memory-swell.list-extend-loop` | Info | `items.extend([x for ...])` inside an outer loop |
 | `memory-swell.concat-loop` | Warning | inside a loop, a name rebuilt from itself: `df = pandas.concat([df, part])`, `arr = numpy.append(arr, x)`, or `numpy.concatenate` / `vstack` / `hstack` with the assigned name among the pieces (details below) |
 | `memory-swell.unbounded-queue` | Info | `queue.Queue()`, `LifoQueue`, `PriorityQueue`, their `asyncio` versions, `multiprocessing.Queue` or `JoinableQueue` created with no `maxsize`, or with a literal `0` (details below) |
+| `memory-swell.spark-to-pandas` | Warning | Spark `df.toPandas()`, which collects every row into the driver. `df.limit(n).toPandas()` does not trigger it |
+| `memory-swell.to-dict-records` | Info | `df.to_dict("records")` or `to_dict(orient="records")`: one dict per row |
+| `memory-swell.module-growth` | Info | an empty list, dict, set, `deque`, `OrderedDict` or `defaultdict` bound once at module level, that a function adds to while nothing in the file removes from it (details below) |
+| `memory-swell.mutable-default` | Warning | a `[]`, `{}`, `set()`, `list()` or `dict()` default value that the function adds to (details below) |
 | `memory-swell.fork-start-method` | Info | `multiprocessing.set_start_method("fork")` or `multiprocessing.get_context("fork")` with the method as a string literal (details below) |
+| `text-inflation.whole-object` | Info | `.readall()` (except `self.readall()`), and `["Body"].read()` on a boto3 object: the whole stored object in memory at once |
 | `task-retention.asyncio-task` | Warning | bare `asyncio.create_task(...)` whose result is discarded |
 | `frame-retention.stored-exception` | Info | inside `except ... as e`, the exception stored where it outlives the block: `obj.attr = e`, `obj[key] = e`, or `obj.append(e)` / `appendleft` / `add`, also as a direct element of a tuple or list (details below) |
 | `resource-leak.file-handle` | Warning | `open(...)`, `io.open(...)`, or `Path(...).open()` without a visible `with`, `close()`, or returned ownership |
 | `single-thread-stall.async-blocking` | Warning | `time.sleep`, `requests.*`, `subprocess.*`, `urlopen` inside `async def` |
 | `single-thread-stall.list-membership` | Warning | `x in some_list` inside a loop |
 | `single-thread-stall.cpu-thread` | Info | CPU-bound function handed to a thread (below) |
+| `cpu-bound.pandas-iterrows` | Warning | `df.iterrows()`. `itertuples()` does not trigger it |
+| `cpu-bound.pandas-apply-rows` | Warning | `df.apply(f, axis=1)` or `axis="columns"`: a Python call per row. `apply` on columns does not trigger it |
+| `cpu-bound.polars-map-elements` | Warning | Polars `map_elements(...)`: a Python call per value |
+| `cpu-bound.spark-python-udf` | Warning | `pyspark.sql.functions.udf`, called or used as a decorator. `pandas_udf` does not trigger it |
+| `cpu-bound.strptime-loop` | Info | `datetime.strptime(...)` inside a loop or comprehension |
+| `io-wait.http-no-timeout` | Warning | `requests.get`, `post`, `put`, `patch`, `delete`, `head`, `options` or `request` without `timeout=`. A call that passes `**kwargs` does not trigger it, and `httpx` has a default timeout |
+| `io-wait.client-in-loop` | Warning | `create_engine`, `boto3.client`, `boto3.resource`, `requests.Session`, `httpx.Client`, `httpx.AsyncClient`, `pymongo.MongoClient` or Azure `BlobServiceClient` created inside a loop |
 
 These rules follow the [functools](https://docs.python.org/3/library/functools.html), [copy](https://docs.python.org/3/library/copy.html), [re](https://docs.python.org/3/library/re.html), [asyncio task](https://docs.python.org/3/library/asyncio-task.html), and [gc](https://docs.python.org/3/library/gc.html) documentation. The regex rule is limited to literal `re.compile` calls: Python already caches recent patterns passed to `re.match` and related functions. Ordinary `setdefault` grouping, `list.append`/`extend`, and a `__del__` method alone are not treated as leaks; the added rules require a specific extra allocation or back reference. Modern Python generally collects cycles with finalizers, so `gc-cycle-risk` describes delayed cleanup rather than an inevitable leak.
 
@@ -68,10 +80,10 @@ Severity says how much the pattern costs if the finding is right. Two more value
 
 | Evidence strength | Fix safety | Rules |
 |---|---|---|
-| structural | manual | `cyclic-reference`, `gc-cycle-risk`, `ram-fragmentation.append`, `memory-swell.method-cache`, `memory-swell.deepcopy-loop`, `frame-retention.stored-exception`, `single-thread-stall.cpu-thread` |
-| structural | maybe-incorrect | `ram-fragmentation.no-slots`, `text-inflation.concat`, `memory-swell.list-once`, `memory-swell.recompile-loop`, `memory-swell.setdefault-loop`, `memory-swell.list-extend-loop`, `memory-swell.concat-loop`, `resource-leak.file-handle`, `single-thread-stall.async-blocking`, `single-thread-stall.list-membership` |
-| syntactic | manual | `heap-inflation`, `pointer-chasing`, `memory-swell.unbounded-cache`, `memory-swell.unbounded-queue`, `memory-swell.fork-start-method` |
-| syntactic | maybe-incorrect | `text-inflation.whole-file`, `memory-swell.list-arg`, `memory-swell.list-copy`, `task-retention.asyncio-task` |
+| structural | manual | `cyclic-reference`, `gc-cycle-risk`, `ram-fragmentation.append`, `memory-swell.method-cache`, `memory-swell.deepcopy-loop`, `memory-swell.module-growth`, `frame-retention.stored-exception`, `single-thread-stall.cpu-thread`, `cpu-bound.strptime-loop` |
+| structural | maybe-incorrect | `ram-fragmentation.no-slots`, `text-inflation.concat`, `memory-swell.list-once`, `memory-swell.recompile-loop`, `memory-swell.setdefault-loop`, `memory-swell.list-extend-loop`, `memory-swell.concat-loop`, `resource-leak.file-handle`, `single-thread-stall.async-blocking`, `single-thread-stall.list-membership`, `memory-swell.mutable-default`, `io-wait.client-in-loop` |
+| syntactic | manual | `heap-inflation`, `pointer-chasing`, `memory-swell.unbounded-cache`, `memory-swell.unbounded-queue`, `memory-swell.fork-start-method`, `memory-swell.spark-to-pandas`, `memory-swell.to-dict-records`, `text-inflation.whole-object`, `cpu-bound.pandas-iterrows`, `cpu-bound.pandas-apply-rows`, `cpu-bound.polars-map-elements`, `cpu-bound.spark-python-udf` |
+| syntactic | maybe-incorrect | `text-inflation.whole-file`, `memory-swell.list-arg`, `memory-swell.list-copy`, `task-retention.asyncio-task`, `io-wait.http-no-timeout` |
 
 The table is `RULE_TRAITS` in `src/python/rules/tables.py`, mirrored in `src/rust/src/tables.rs`. A code that is missing from it reports `syntactic` and `manual`, the weaker claim in both fields.
 
@@ -101,6 +113,31 @@ Each rule reports one pattern with a known cost. Where the source does not show 
 - Reported: only when the assigned name (a plain name or an attribute such as `self.df`) is itself one of the pieces, inside a loop.
 - Quiet: `pandas.concat(parts)` after the loop, a result assigned to a different name, `polars.concat` and `pyarrow.concat_tables` (they do not have to copy), and the call outside a loop.
 - Not checked: a result that is changed before it is assigned (`df = pandas.concat([df, part]).reset_index()`), keyword pieces (`objs=[...]`), a subscript target, and a chained or annotated assignment.
+
+### Performance and data-engineering rules
+
+These rules report work done one Python object at a time where the library offers a faster form (`cpu-bound`), time spent waiting on the network or on new connections (`io-wait`), and data pulled into memory as a whole. They match calls by name after import aliases are resolved, in one file; they do not know the size of the data.
+
+**`cpu-bound.*`.** `iterrows()`, `apply(..., axis=1)`, Polars `map_elements()` and a Spark Python `udf` all call Python code once per row or value. The pattern is exact by name, so a report is the real method; whether it matters depends on the number of rows. `strptime` is implemented in Python, so it is reported only inside a loop or comprehension.
+
+- Quiet: `itertuples()`, `apply` without `axis=1` (also `axis=True`, which is a bool), `map_batches()`, `pandas_udf`, and `strptime` outside a loop.
+
+**`io-wait.http-no-timeout`.** `requests` waits for ever when no timeout is given, and the requests documentation says that nearly all production code should set one. The rule replaces a declared policy rule for the same purpose.
+
+- Quiet: a call with `timeout=` (any value), a call that passes `**kwargs` (it may pass `timeout`), `httpx` (5-second default), and a method on a session object, whose type the analysis does not know.
+
+**`io-wait.client-in-loop`.** A client or engine created inside a loop opens new connections on every iteration. Only the loop form is reported: a factory function that creates and returns an engine is normal.
+
+**`memory-swell.module-growth`.** In a web server, a worker or a warm serverless instance, a module-level container lives as long as the process. The rule reports one that starts empty, is bound once at module level, and that a function adds to (`append`, `add`, `update`, `extend`, `setdefault`, `insert`, or `name[key] = value`). Its related location is the first place a function adds to it.
+
+- Quiet: a container that anything in the file takes from (`pop`, `popitem`, `popleft`, `clear`, `remove`, `discard`, `del name[key]`), one that a function declares `global` and rebinds, one that starts with items, one bound twice at module level, `deque(maxlen=...)`, a name that the function binds locally, and additions made only at import time (outside any function).
+- It cannot tell a registry with a fixed set of keys, which is fine, from a store that grows per request. That is why it is an Info. On the standard library it reported 41 such containers, mostly caches keyed by type and registries.
+
+**`memory-swell.mutable-default`.** A default value is created once, when `def` runs. When the function adds to it, every call that uses the default shares the same, growing object. The idiom `def f(x, cache={})` is a deliberate cache of this kind and is reported too, because it never shrinks.
+
+- Quiet: a default that is only read, a parameter that the function rebinds (`acc = list(acc)`), `None` defaults, and lambdas.
+
+**`text-inflation.whole-object` and `memory-swell.to-dict-records`, `memory-swell.spark-to-pandas`.** Each loads a whole data set into Python objects at once: a stored object as one `bytes` value, a DataFrame as one dict per row, a Spark DataFrame in the driver. They are Info, except `toPandas()`, which is a common cause of driver out-of-memory errors.
 
 ### Structure warnings and compatible alternatives
 

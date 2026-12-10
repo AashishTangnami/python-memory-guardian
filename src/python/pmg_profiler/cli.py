@@ -18,7 +18,9 @@ class Options(NamedTuple):
 def parse_args(argv=None) -> Options:
     ap = argparse.ArgumentParser(prog="pmg_profile")
     ap.add_argument("--out", default=os.path.join(".pmg", "profile.json"))
-    ap.add_argument("--root", default=None, help="only files under this dir count (default: script dir)")
+    ap.add_argument("--root", action="append", default=None, metavar="DIR",
+                    help="only files under this folder count as your code; repeat it for several folders "
+                         "(default: the script's folder, or the current folder with -m)")
     ap.add_argument("--interval", type=float, default=0.01)
     ap.add_argument("--memory", choices=("fast", "precise", "off"), default="fast")
     ap.add_argument("--frames", type=int, default=2, help="precise mode traceback depth (cost grows with depth)")
@@ -40,14 +42,25 @@ def parse_args(argv=None) -> Options:
     ap.add_argument('--_guard-output', help=argparse.SUPPRESS)
     ap.add_argument('--_guard-budget', type=int, help=argparse.SUPPRESS)
     ap.add_argument('--_guard-command', type=json.loads, help=argparse.SUPPRESS)
+    ap.add_argument("-m", dest="module", default=None, metavar="MODULE",
+                    help="run a module as `python -m MODULE` does; the arguments after it are the module's")
     ap.add_argument("--trace-function", default=None, metavar="NAME",
                     help="precise mode only while functions with this name (or qualified name) run; Python 3.12+")
     # One REMAINDER positional preserves a target's own '--' separator.
     ap.add_argument("script_args", nargs=argparse.REMAINDER, metavar="script [args...]")
-    ns = ap.parse_args(argv)
+    given = list(sys.argv[1:] if argv is None else argv)
+    own, module_args = split_module(ap, given)
+    ns = ap.parse_args(own)
     script_args = ns.script_args[1:] if ns.script_args[:1] == ['--'] else ns.script_args
-    if not script_args:
-        ap.error('a script is required')
+    if module_args is not None:
+        script_args = module_args
+    if ns.module is not None:
+        if not ns.module.strip() or ns.module.startswith('-'):
+            ap.error('-m needs a module name')
+        # The runner sees [module, args...] as it sees [script, args...].
+        script_args = [ns.module] + script_args
+    elif not script_args:
+        ap.error('a script or -m MODULE is required')
     if not 0 < ns.interval < float('inf'):
         ap.error('--interval must be finite and positive')
     if not 1 <= ns.frames <= 64:
@@ -66,4 +79,22 @@ def parse_args(argv=None) -> Options:
             ap.error('invalid internal guard arguments')
         if not isinstance(ns._guard_command, list) or not all(isinstance(arg, str) for arg in ns._guard_command):
             ap.error('invalid internal guard command')
-    return Options(ns, script_args, list(sys.argv[1:] if argv is None else argv), ap.error)
+    return Options(ns, script_args, given, ap.error)
+
+
+def split_module(ap: argparse.ArgumentParser, argv: list):
+    """As `python -m`: every argument after `-m MODULE` belongs to the module, also one that starts with
+    `-`. Returns (the profiler's own arguments with `-m MODULE`, the module's arguments), or (argv, None)
+    without `-m` before the script."""
+    takes_value = {name for action in ap._actions for name in action.option_strings if action.nargs != 0}
+    i = 0
+    while i < len(argv):
+        token = argv[i]
+        if token == '-m' and i + 1 < len(argv):
+            return argv[:i + 2], argv[i + 2:]
+        if token.startswith('-m') and not token.startswith('--') and len(token) > 2:
+            return argv[:i + 1], argv[i + 1:]            # -mMODULE
+        if token == '--' or not token.startswith('-'):
+            break                                         # the script: the rest is its own
+        i += 2 if token in takes_value else 1             # `--out FILE`; `--out=FILE` is one token
+    return argv, None

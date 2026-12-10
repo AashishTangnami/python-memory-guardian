@@ -25,6 +25,7 @@ class SourceFiles:
         self._versions: dict[str, tuple[tuple, str]] = {}
         self._scopes_cache: dict[str, list] = {}
         self._parse_spent = 0.0
+        self._remembered = False
 
     @staticmethod
     def source_version(path: str) -> tuple:
@@ -38,8 +39,14 @@ class SourceFiles:
         its exit-time contents. Retain hashes rather than source buffers. This
         inventory runs before timing/tracing starts; hashes also protect platforms
         whose stat change-time field is actually a creation timestamp.
+
+        Done once per instance: a service profile shares one inventory between its calls (a file
+        changed after it is then reported as changed, as for any profile).
         """
-        for directory, dirs, names in os.walk(self.users.root):
+        if self._remembered:
+            return
+        self._remembered = True
+        for directory, dirs, names in (step for root in self.users.roots for step in os.walk(root)):
             dirs[:] = [d for d in dirs if not d.startswith('.') and d != 'node_modules'
                        and self.users.is_user(os.path.join(directory, d, '_source.py'))]
             for name in names:

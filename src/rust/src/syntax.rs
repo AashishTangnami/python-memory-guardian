@@ -443,3 +443,67 @@ pub(crate) fn is_zero_literal(n: Node, src: &[u8]) -> bool {
     let digits = ["0x", "0o", "0b"].iter().find_map(|p| text.strip_prefix(p)).unwrap_or(&text);
     n.kind() == "integer" && !digits.is_empty() && digits.chars().all(|c| c == '0' || c == '_')
 }
+
+/// An int literal equal to `value` in any spelling (`1`, `0x1`, `1_0` for 10), = an `ast.Constant` int.
+/// `True` is a separate node kind, as in `ast` it is a bool.
+pub(crate) fn is_int_literal(n: Node, src: &[u8], value: i64) -> bool {
+    let n = unwrap(n);
+    if n.kind() != "integer" {
+        return false;
+    }
+    let text = txt(n, src).to_ascii_lowercase().replace('_', "");
+    let parsed = match text.get(..2) {
+        Some("0x") => i64::from_str_radix(&text[2..], 16),
+        Some("0o") => i64::from_str_radix(&text[2..], 8),
+        Some("0b") => i64::from_str_radix(&text[2..], 2),
+        _ => text.parse::<i64>(),
+    };
+    parsed.is_ok_and(|v| v == value)
+}
+
+/// A list, dict or set display, or `list()` / `dict()` / `set()` with no argument (= rules/visitor.py
+/// `_mutable_literal`).
+pub(crate) fn mutable_literal(n: Node, src: &[u8]) -> bool {
+    let n = unwrap(n);
+    match n.kind() {
+        "list" | "dictionary" | "set" => true,
+        "call" => {
+            let (args, kws) = call_args(n);
+            args.is_empty() && kws.is_empty()
+                && callee(n).is_some_and(|f| f.kind() == "identifier" && ["list", "dict", "set"].contains(&txt(f, src)))
+        }
+        _ => false,
+    }
+}
+
+/// The target of a plain, augmented or annotated assignment: `x[k] = v`, `x[k] += v`, `x[k]: T = v`.
+pub(crate) fn stored(n: Node) -> bool {
+    outer(n).is_some_and(|p| matches!(p.kind(), "assignment" | "augmented_assignment") && same(field(p, "left"), n))
+}
+
+/// Inside the name list of an import statement (bindings there come from `import_bindings`).
+pub(crate) fn in_import(n: Node) -> bool {
+    let mut cur = n;
+    while let Some(p) = cur.parent() {
+        match p.kind() {
+            "dotted_name" | "aliased_import" => cur = p,
+            "import_statement" | "import_from_statement" => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The names an import statement binds, as `ast.alias` gives them: `import a.b` binds `a`,
+/// `import a.b as c` binds `c`, `from m import x` binds `x`.
+pub(crate) fn import_bindings(n: Node, src: &[u8]) -> Vec<String> {
+    let mut cursor = n.walk();
+    n.children_by_field_name("name", &mut cursor)
+        .filter_map(|name| match name.kind() {
+            "aliased_import" => field(name, "alias").map(|a| txt(a, src).to_string()),
+            "dotted_name" if n.kind() == "import_statement" => name.named_child(0).map(|a| txt(a, src).to_string()),
+            "dotted_name" => Some(txt(name, src).to_string()),
+            _ => None,
+        })
+        .collect()
+}

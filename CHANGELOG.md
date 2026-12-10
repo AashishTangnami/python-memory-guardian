@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.9.2
+- Changed, for maintainers: the Python code and tests pass Ruff (`uvx ruff check src/python tests`); two unused imports were removed from the service-mode tests. No change in behavior.
+
+## 1.9.1
+- Fixed: service mode did not reach a worker process whose `PYTHONPATH` a process manager sets itself, as some function hosts do. The startup hook can now be placed in the interpreter's `site-packages` (in a container, a file mount) with `PMG_PROFILE_HELPERS` naming the profiler's folder; the [container recipe](docs/03-container-setup.md#profile-a-service-that-runs-in-a-container) shows it. The start-up line now names the process ID, so a log shows which process loaded the hook.
+- Added, for maintainers: `tests/profiler/service_environments_test.py` runs service mode in stand-ins for uvicorn with FastAPI, a reloader, a function host and the editor's container path mapping.
+
+## 1.9.0
+- Added: service mode. A long-running service, such as an API that runs a pipeline per request, gets one profile per call of a function you name, written when the call returns, while the service keeps running. Switch it on with environment variables and a startup hook on `PYTHONPATH` (`PMG_PROFILE=1`, `PMG_PROFILE_OUT`, `PMG_PROFILE_ENTRY=module:function`); the service's command and code stay unchanged. A profile samples the calling thread and the threads started during the call, and records the call's number, outcome and the calls that ran unprofiled meanwhile in `run.service`. See [service mode](docs/reference/cli.md#service-mode-one-profile-per-call) and the [container recipe](docs/03-container-setup.md#profile-a-service-that-runs-in-a-container).
+
+## 1.8.0
+- Added: code in several folders can count as your code. From a terminal, give `--root` more than once (`--root . --root ../framework`); the editor now passes every workspace folder, the file's own first. A framework opened beside the integration that uses it is then measured line by line instead of being treated as a library. The profile lists the folders in `run.roots`.
+- Added: Profile Current File picks the interpreter per file: the `pythonMemoryGuardian.interpreter` setting of the file's workspace folder (it can now differ per folder), else the nearest `.venv` or `venv` from the file's folder up to its workspace folder. A repository with one environment per project now needs no setting. The probe and the language server still use the workspace-level setting.
+- Added: in precise mode, a **Kept by the allocator** card in the report, and the same advice in `.pmg/summary.json`, when process memory stays at least 50 MB above its start although Python freed what it had traced. It explains that the memory allocator keeps freed memory and how to lower it (smaller batches first; on Linux `MALLOC_ARENA_MAX=2`, jemalloc or worker recycling). Precise-mode profiles record `snapshot_kept_mb`, the profiler's own snapshot memory, which the card subtracts.
+
+## 1.7.0
+- Added: the profiler runs a module with `-m`: `python pmg_profile.py [options] -m package.module [args...]`, as `python -m` does (a package runs its `__main__`, relative imports work, every argument after the module is the module's). The default root is then the current folder. See the [profiler command line](docs/reference/cli.md#run-a-module--m).
+- Fixed: `docker stop` lost the profile, because the profiler did not handle SIGTERM. It now writes the profile on SIGTERM as on Ctrl+C and exits with 143. Docker kills the container 10 seconds after SIGTERM, so use `docker stop -t 60` for a profile in precise mode.
+- Fixed: Ctrl+C or SIGTERM on a run under the memory guard (the default) gave a profile with process memory only and no line data, because the guard killed the profiled program at once. The guard now passes the interrupt on and waits up to 60 seconds while the program writes its full profile. A second Ctrl+C, or the memory budget, still stops it at once. Profiling a long-running server and stopping it with Ctrl+C now works with default settings.
+- Added: `pmg_check.py --exclude GLOB` and a policy key `exclude` leave files and folders out of the check, for example tests or a cookiecutter template that is not Python until it is rendered. A policy's list also applies to files named on the command line, as pre-commit passes them. See [leave files out of the check](docs/08-project-policy.md#leave-files-out-of-the-check).
+
+## 1.6.0
+- Added: 12 static rules for performance and data-engineering problems, in both the Python and Rust servers, which brings the total to 38. Two new groups: `cpu-bound.*` for Python code that runs once per row or value, and `io-wait.*` for time lost on the network or on new connections.
+  - `cpu-bound.pandas-iterrows`, `cpu-bound.pandas-apply-rows` (`apply(..., axis=1)`), `cpu-bound.polars-map-elements`, `cpu-bound.spark-python-udf` (Warning), and `cpu-bound.strptime-loop` (Info).
+  - `io-wait.http-no-timeout`: a `requests` call without `timeout=` (Warning). `io-wait.client-in-loop`: an engine or client (`create_engine`, `boto3.client`, `requests.Session`, ...) created inside a loop (Warning).
+  - `memory-swell.spark-to-pandas` (Warning, quiet after `limit(n)`), `memory-swell.to-dict-records` (Info), `memory-swell.module-growth`: a module-level container that a function only adds to, the usual leak in a long-running service (Info), and `memory-swell.mutable-default`: a mutable default that the function grows (Warning).
+  - `text-inflation.whole-object`: a whole stored object read at once with `readall()` or boto3 `["Body"].read()` (Info).
+  The [rules reference](docs/06-rules.md#performance-and-data-engineering-rules) says what each one reports and leaves alone. A project policy can set their level or turn a group off (`"io-wait": "off"`).
+- Changed: the **Starter policy** in an empty `.memory-guardian.json`, and the examples in the project policy guide, now declare `subprocess.run` must pass `timeout`. The former example, a timeout on `requests.get`, is the built-in rule `io-wait.http-no-timeout`; a policy that still declares it gets two findings for one call and can drop its own rule.
+
 ## 1.5.4
 - Changed: the VSIX now holds only what the extension needs at runtime and what the Marketplace page shows, 182 files instead of 264. The guides in `docs/`, `AGENTS.md`, `MEMORY.md`, `requirements.txt`, Python bytecode caches and a tool lock file in the bundled packages are no longer packed. On the Marketplace, the README's links to the guides open them in the repository. For maintainers: `.vscodeignore` is now an allow-list, so a new file is packed only when it is named there, and `tests/packaging/package_test.py` fails on any file outside that list.
 

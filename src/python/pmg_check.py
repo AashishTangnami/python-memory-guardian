@@ -1,12 +1,15 @@
 """
 Python Memory Guardian - static check from the command line, for CI and pre-commit hooks.
 
-    python src/python/pmg_check.py [--policy FILE] [--fail-on LEVEL] [--format text|json] [PATH ...]
+    python src/python/pmg_check.py [--policy FILE] [--fail-on LEVEL] [--format text|json]
+                                   [--exclude GLOB ...] [PATH ...]
 
 Runs the same analysis as the Python language server (rules/) on each PATH: a Python file, or a
 folder searched for *.py. Without a PATH it checks the current folder. Each file is checked under
 the project policy of the nearest .memory-guardian.json in its folder or a parent folder, or under
---policy FILE for every file.
+--policy FILE for every file. --exclude GLOB, and the policy's `exclude` list, leave files out: a
+pattern matches the path relative to the folder searched (for a policy, the folder of the policy
+file), or the name of any folder or file in that path.
 
 It needs Python 3.9 or later and nothing else: keep this file beside probe.py, _vendor.py,
 messages.json and the rules folder (a copy of src/python is enough).
@@ -22,6 +25,7 @@ from __future__ import annotations
 import argparse
 import ast
 import enum
+import fnmatch
 import json
 import os
 import pathlib
@@ -73,8 +77,23 @@ LEVEL_OF = {1: "error", 2: "warning", 3: "info", 4: "hint"}
 RANK = {"hint": 0, "info": 1, "warning": 2, "error": 3}
 
 
-def python_files(paths: list[str], trouble: list[str]) -> list[str]:
-    """Every file to analyse, sorted. A path that does not exist is reported in `trouble`."""
+def excluded(path: str, base: str, patterns) -> bool:
+    """`path`, relative to the folder `base`, or the name of a folder or file in that relative path,
+    matches one of the glob `patterns` (case follows the platform, as fnmatch does)."""
+    if not patterns:
+        return False
+    relative = os.path.relpath(os.path.abspath(path), os.path.abspath(base)).replace(os.sep, "/")
+    if relative.startswith("../"):
+        relative = os.path.abspath(path).replace(os.sep, "/")
+    names = [name for name in relative.split("/") if name]
+    return any(fnmatch.fnmatch(relative, pattern) or any(fnmatch.fnmatch(name, pattern) for name in names)
+               for pattern in patterns)
+
+
+def python_files(paths: list[str], trouble: list[str], exclude=()) -> list[str]:
+    """Every file to analyse, sorted. A path that does not exist is reported in `trouble`. A file or
+    folder that matches `exclude` (relative to the PATH it was found under; a named file relative to
+    the current folder) is left out."""
     found: dict[str, str] = {}      # the real path -> the first spelling given, so a file is analysed once
 
     def add(file: str) -> None:
@@ -86,12 +105,14 @@ def python_files(paths: list[str], trouble: list[str]) -> list[str]:
     for path in paths:
         if os.path.isdir(path):
             for folder, folders, names in os.walk(path, onerror=unlisted):
-                folders[:] = [f for f in folders if not f.startswith(".") and f not in SKIPPED_FOLDERS]
+                folders[:] = [f for f in folders if not f.startswith(".") and f not in SKIPPED_FOLDERS
+                              and not excluded(os.path.join(folder, f), path, exclude)]
                 for name in names:
-                    if name.endswith(".py"):
+                    if name.endswith(".py") and not excluded(os.path.join(folder, name), path, exclude):
                         add(os.path.join(folder, name))
         elif os.path.isfile(path):
-            add(path)                       # a file that is named is analysed whatever its name
+            if not excluded(path, os.getcwd(), exclude):
+                add(path)                   # a file that is named is analysed whatever its name
         else:
             trouble.append(f"{path}: not analysed (no such file or folder)")
     return sorted(found.values())
@@ -126,8 +147,16 @@ class Policies:
         return self.nearest[folder]
 
     def of(self, file: str) -> rules.policy.Policy:
-        path = self.fixed if self.fixed is not None else self.find(os.path.dirname(os.path.abspath(file)))
-        return self.load(path) if path else rules.policy.EMPTY
+        return self.load(self.path_of(file)) if self.path_of(file) else rules.policy.EMPTY
+
+    def path_of(self, file: str) -> str | None:
+        """The policy file that applies to `file`, or None."""
+        return self.fixed if self.fixed is not None else self.find(os.path.dirname(os.path.abspath(file)))
+
+    def excludes(self, file: str) -> bool:
+        """The policy that applies to `file` lists it in `exclude`, relative to the policy's folder."""
+        path = self.path_of(file)
+        return bool(path) and excluded(file, os.path.dirname(os.path.abspath(path)), self.load(path).exclude)
 
 
 def unparsed(source: str) -> str:
@@ -176,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fail-on", choices=sorted(RANK, key=RANK.get), default="error", metavar="LEVEL",
                         help="lowest level that fails the run: hint, info, warning or error (default: error)")
     parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                        help="leave out files and folders that match (repeatable); the policy's `exclude` list applies too")
     parser.add_argument("paths", nargs="*", metavar="PATH", default=["."],
                         help="a Python file, or a folder searched for *.py (default: the current folder)")
     args = parser.parse_args(argv)
@@ -192,9 +223,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.policy is not None:     # also an empty value, such as an unset variable in a CI script
         policies.load(args.policy)  # report its problems even when no file is analysed
     rows = []
-    files = python_files(args.paths, trouble)
+    candidates = python_files(args.paths, trouble, args.exclude)
+    files = [file for file in candidates if not policies.excludes(file)]
     for file in files:
         rows.extend(check(file, facts, policies.of(file), trouble))
+    left_out = len(candidates) - len(files)
     failing = sum(RANK[row["level"]] >= RANK[args.fail_on] for row in rows)
 
     if args.format == "json":
@@ -214,7 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         result = f"fail, {failing} at or above {args.fail_on}"
     else:
         result = "pass" if not rows else f"pass, none at or above {args.fail_on}"
-    print(f"Files checked: {len(files)}. Findings: {found}. Result: {result}.", file=sys.stderr)
+    note = f" Excluded by the policy: {left_out}." if left_out else ""
+    print(f"Files checked: {len(files)}.{note} Findings: {found}. Result: {result}.", file=sys.stderr)
     if trouble:
         return 2
     return 1 if failing else 0

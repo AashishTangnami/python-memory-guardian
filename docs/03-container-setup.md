@@ -69,7 +69,7 @@ Step by step, using `examples/containerized-app/`:
    }
    ```
    - `execPrefix` is the command that runs a program in your container. Use `["docker", "exec", "-i", "my-container"]` for plain Docker. Add `"-f", "path/to/compose.yaml"` after `"compose"` if the compose file isn't at the project root. Keep `-T` with compose: no TTY is needed.
-   - `pathMappings` must match the bind mount: `local` is the host folder, `container` is where it appears inside. With several mounts, list each one; the longest match wins.
+   - `pathMappings` must match the bind mount: `local` is the host folder, `container` is where it appears inside. With several mounts, list each one; the longest match wins. In a multi-root workspace each workspace folder that a mapping covers counts as your code in the container too; a folder that no mapping covers is left out of the run.
 4. Reload the window (**Developer: Reload Window**). The Output channel should show:
    ```
    Probing container interpreter: docker compose exec -T app python /app/.pmg/probe.py
@@ -78,6 +78,46 @@ Step by step, using `examples/containerized-app/`:
 5. Open `src/service.py` and run **Profile Current File**. The terminal shows the command running inside the container, and results appear on your host files as usual.
 
 **How it works:** the extension copies its helpers (`probe.py`, `pmg_profile.py`, `pmg_diagnostics.py` and the `pmg_profiler` folder, standard library only) into `<project>/.pmg/`. The container already sees that folder through the bind mount, so nothing needs installing in your image. The profiler writes `.pmg/profile.json` there, and the extension maps paths back.
+
+## Profile a service that runs in a container
+
+For a service that runs in a container and does its work per request, such as `POST /api/runPipelineStep`, use the profiler's [service mode](reference/cli.md#service-mode-one-profile-per-call): one profile per call of a function you name, written while the service keeps running. Add it with a compose override file, so the image, its command and your code stay as they are:
+
+```yaml
+# docker-compose.profile.yml: docker compose -f docker-compose.yml -f docker-compose.profile.yml up
+services:
+  app:
+    volumes:
+      - /path/to/python-memory-guardian/src/python:/pmg:ro      # the profiler, read-only
+    environment:
+      - PYTHONPATH=/pmg/pmg_service
+      - PMG_PROFILE=1
+      - PMG_PROFILE_OUT=/home/site/wwwroot/.pmg/profiles         # inside a bind mount, so the host sees them
+      - PMG_PROFILE_ENTRY=integration_framework.executors.shared.core:run_pipeline_steps
+      - PMG_PROFILE_SERVICE=starter
+      - PMG_PROFILE_ROOTS=/home/site/wwwroot:/integration-framework/framework
+```
+
+1. Start the stack with both files. The container's log shows `[pmg] service profiling is on` and, once the module is imported, `[pmg] profiling calls of ...`.
+2. Send requests as usual. Each call writes a profile and logs its path.
+3. On the host, open one with **Python Memory Guardian: Open Saved Report**. Set `pathMappings` for both mounted folders (here `/home/site/wwwroot` and `/integration-framework/framework`) so that the lines map to your files.
+
+If `PYTHONPATH` is already set in the image, keep its value after the hook's folder (`/pmg/pmg_service:<existing value>`).
+
+Check the log: it needs a line `[pmg] service profiling is on in process <id>` from the process that runs your code. If no profile appears and no such line comes from that process, the process manager started its workers with a `PYTHONPATH` of its own (some function hosts do). Then mount the hook into the interpreter's `site-packages`, which every Python process reads, and tell it where the profiler is:
+
+```yaml
+    volumes:
+      - /path/to/python-memory-guardian/src/python:/pmg:ro
+      - /path/to/python-memory-guardian/src/python/pmg_service/sitecustomize.py:/usr/local/lib/python3.12/site-packages/sitecustomize.py:ro
+    environment:
+      - PMG_PROFILE_HELPERS=/pmg
+      # and the PMG_PROFILE variables above; PYTHONPATH is no longer needed
+```
+
+Find the right folder with `docker compose exec app python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"`. The mount hides a `sitecustomize.py` that the image already has there.
+
+These steps were tested with stand-ins for uvicorn, a reloader and a function host that replaces `PYTHONPATH` (see [tested environments](reference/cli.md#service-mode-one-profile-per-call)), not with a real Docker container.
 
 ## WSL and Remote-SSH
 
@@ -94,6 +134,6 @@ Open the folder through **WSL: Connect to WSL** or **Remote-SSH: Connect to Host
 | Profile runs but no labels appear | the container path in `pathMappings` doesn't match where the container sees the files. Run `docker compose exec app ls /app` to check |
 | Language server fails to start in container mode | the server runs on the **host**: install Python 3.9+ there, or set `"pythonMemoryGuardian.backend": "rust"` |
 | Rust backend fails inside a Dev Container | binary built for the wrong OS/CPU (see the container notes above); use a VSIX built for the container platform, or switch to the Python backend |
-| A profile is lost when the container stops | `docker stop` sends SIGTERM, which the profiler does not catch. Stop the profiled program with Ctrl+C, or `docker kill -s INT <container>` |
+| A profile is lost when the container stops | `docker stop` sends SIGTERM, and the profiler writes the profile then, but Docker kills the container after 10 seconds. Give it longer with `docker stop -t 60`, especially in precise mode. A program that installs its own SIGTERM handler decides itself; stop it with `docker kill -s INT <container>` instead |
 
 **Verification status:** real Docker, Dev Containers and Codespaces were not available when these steps were written. Container mode was verified with a simulated container (commands through an exec prefix, the project reached through a different path), and the example's `devcontainer.json`, `compose.yaml` and settings files were validated for syntax, not launched. Report anything that differs from these instructions.

@@ -40,6 +40,7 @@ class Loading(unittest.TestCase):
         self.assertEqual({call: [rule.id for rule in found] for call, found in loaded.by_call.items()},
                          {"pkg.kept": ["kept"], "pkg.reuse": ["ok-one"], "pkg.fn": ["good"]})
         self.assertEqual(loaded.blocking_calls, {"ok.name"})
+        self.assertEqual(loaded.exclude, ("templates/*",))
         self.assertEqual(loaded.unbounded_queues, frozenset())
         self.assertEqual(loaded.levels, {"memory-swell": "info", "policy.kept": "error"})
         self.assertEqual(loaded.forbid, {"heap-inflation"})
@@ -59,7 +60,7 @@ class Loading(unittest.TestCase):
         schema = json.loads((ROOT / "schemas" / "memory-guardian-policy.schema.json").read_text(encoding="utf-8"))
         self.assertEqual(set(schema["properties"]["rules"]["properties"]), policy.BUILT_IN_SELECTORS)
         self.assertEqual(set(schema["properties"]) - {"$schema"},
-                         {"version", "rules", "suppression", "names", "disallowed_calls", "required_arguments"})
+                         {"version", "rules", "suppression", "names", "disallowed_calls", "required_arguments", "exclude"})
         self.assertEqual(set(schema["definitions"]["level"]["enum"]), set(policy.LEVELS))
 
     def test_an_empty_object_is_the_empty_policy(self):
@@ -160,10 +161,11 @@ class Starter(unittest.TestCase):
             loaded, problems = policy.load(text)
             self.assertEqual(problems, [])
             self.assertEqual((loaded.levels, loaded.require_reason, sorted(loaded.declared)),
-                             ({"heap-inflation": "error"}, True, ["policy.requests-timeout"]))
-            found = rules.analyze("import requests\nrequests.get(url)\nrows = cur.fetchall()\n", "file:///a.py", {}, loaded)
+                             ({"heap-inflation": "error"}, True, ["policy.subprocess-timeout"]))
+            found = rules.analyze("import subprocess\nsubprocess.run(cmd)\nrows = cur.fetchall()\n", "file:///a.py", {},
+                                  loaded)
             self.assertEqual([(d.code, int(d.severity)) for d in found],
-                             [("policy.requests-timeout", 2), ("heap-inflation", 1)])
+                             [("policy.subprocess-timeout", 2), ("heap-inflation", 1)])
 
 
 class SuppressionComments(unittest.TestCase):
@@ -318,6 +320,7 @@ class Analysis(unittest.TestCase):
 
     def test_declared_rules(self):
         loaded = load({
+            "rules": {"io-wait": "off"},     # the built-in io-wait.http-no-timeout would also report these calls
             "disallowed_calls": [{"id": "no-eval", "call": "eval", "level": "error"},
                                  {"id": "also-eval", "call": "eval", "message": "Second {rule}."}],
             "required_arguments": [{"id": "timeout", "call": "requests.get", "arguments": ["timeout", "verify"]},
@@ -525,6 +528,40 @@ class CommandLine(unittest.TestCase):
         self.write("not-json.json", "{")
         self.assertEqual(self.check("--policy", "not-json.json", "other.py")[::2],
                          (2, ["not-json.json: the file is not valid JSON"]))
+
+    def test_exclude_leaves_out_files_and_folders(self):
+        self.write("pkg/a.py", FETCHALL)
+        self.write("pkg/tests/test_a.py", FETCHALL)
+        self.write("pkg/a_test.py", FETCHALL)
+        self.write("templates/{{name}}/debug.py", "from {{ x }} import y\n")   # not Python until rendered
+        status, out, err = self.check("--fail-on", "warning", ".")
+        self.assertEqual((status, len(out)), (2, 3))
+        status, out, err = self.check("--fail-on", "warning", "--exclude", "tests", "--exclude", "*_test.py",
+                                      "--exclude", "templates/*", ".")
+        self.assertEqual((status, err), (1, []))
+        self.assertEqual([line.split(":")[0] for line in out], [os.path.join("pkg", "a.py")])
+        # Relative to the folder searched: `pkg/tests` from the top, `tests` from inside pkg.
+        self.assertEqual(len(self.check("--exclude", "pkg/tests", "--exclude", "templates", ".")[1]), 2)
+        self.assertEqual(len(self.check("--exclude", "tests", "pkg")[1]), 2)
+        # A file named on the command line is left out too, relative to the current folder.
+        self.assertEqual(self.check("--exclude", "*_test.py", os.path.join("pkg", "a_test.py"))[1], [])
+
+    def test_the_policy_exclude_list_applies_relative_to_its_folder(self):
+        self.write("pkg/a.py", FETCHALL)
+        self.write("pkg/tests/test_a.py", FETCHALL)
+        self.write("pkg/.memory-guardian.json", {"exclude": ["tests"]})
+        self.write("templates/{{name}}/debug.py", "from {{ x }} import y\n")
+        self.write(".memory-guardian.json", {"exclude": ["templates/*"]})
+        status, out, err = self.check("--fail-on", "warning", ".")
+        self.assertEqual((status, err), (1, []))
+        self.assertEqual([line.split(":")[0] for line in out], [os.path.join("pkg", "a.py")])
+        self.assertEqual(self.result, "Files checked: 1. Excluded by the policy: 2. Findings: warning 1. "
+                                      "Result: fail, 1 at or above warning.")
+        # pre-commit passes changed files by name; the policy still leaves them out.
+        self.assertEqual(self.check(os.path.join("pkg", "tests", "test_a.py"))[1], [])
+        self.write(".memory-guardian.json", {"exclude": "templates"})
+        self.assertIn(f"{self.root / '.memory-guardian.json'}: `exclude` must be a list of glob patterns",
+                      self.check(".")[2])
 
     def test_usage_errors_exit_with_two(self):
         self.write("a.py", "x = 1\n")

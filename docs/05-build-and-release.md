@@ -419,6 +419,51 @@ Prefer *unpublish* unless you're certain.
 
 **Not run:** an actual Marketplace upload or publish (it needs a real publisher account); a GitHub Actions release workflow, including the musl, macOS and Windows builds; the Entra ID setup.
 
+### 1.9.2 (December 9, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.9.2; `CHANGELOG.md` has a 1.9.2 section. The change removes two unused imports from `service_test.py` and `service_environments_test.py`. |
+| Tests | On Python 3.13.0, macOS ARM: Ruff (`uvx ruff check src/python tests`) passes; `service_test.py`, `service_environments_test.py` and `server_lifecycle_test.py` pass. Not run: a VSIX build; real uvicorn, FastAPI, Azure Functions or Docker; Windows and Linux. |
+
+### 1.9.1 (December 9, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.9.1; `CHANGELOG.md` has a 1.9.1 section. The change is `pmg_service/sitecustomize.py` (`PMG_PROFILE_HELPERS`), the process ID in the start-up line, the new `service_environments_test.py`, and docs. |
+| Tests | On Python 3.13.0 and 3.9.6, macOS ARM: the Rust-required parity check (124 checks), `static_regression_test.py`, `server_lifecycle_test.py`, `policy_test.py`, `stop_and_module_test.py`, `service_test.py` and `service_environments_test.py` (stand-ins for uvicorn with FastAPI, a reloader, a function host that replaces or extends `PYTHONPATH` with the `site-packages` remedy, and the editor's container path mapping; three passes in a row on 3.13); `npm run test:runtime`, `npm run test:guard`, `npm run lint:rust`, `npm run lint:client` and `npm run format:check` pass. Not run: real uvicorn, FastAPI, Azure Functions or Docker; Windows and Linux (only the `;` root separator is simulated); a VSIX build; Ruff. |
+
+### 1.9.0 (December 9, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.9.0; `CHANGELOG.md` has a 1.9.0 section. The change is service mode: `pmg_profiler/service.py`, the startup hook `pmg_service/sitecustomize.py` (packed: `.vscodeignore` and `package_test.py` list it), `Sampler.only_threads`, `SourceFiles.remember` running once, `run.service` in the profile, tests and docs. |
+| Tests | On Python 3.13.0, macOS ARM, and 3.9.6 for each Python suite: the Rust-required parity check (124 checks), `static_regression_test.py`, `server_lifecycle_test.py`, `policy_test.py`, `stop_and_module_test.py` and the new `service_test.py` (a threaded HTTP server switched on by environment variables only; five passes in a row on 3.13); `npm run test:runtime`, `npm run test:guard`, `npm run lint:rust`, `npm run lint:client` and `npm run format:check` pass. `package_test.py` passes on both versions on an archive made from the 185 files of `npx vsce ls`, with the hook in it. Not run: service mode inside uvicorn, Azure Functions or a Docker container; Windows and Linux; a VSIX build; Ruff. |
+
+### 1.8.0 (December 9, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.8.0; `CHANGELOG.md` has a 1.8.0 section. The change is in the profiler (`cli.py`, `common.py`, `sources.py`, `allocations.py`, `runner.py`, `report.py`), the client (`interpreter.ts`, new `venv.ts`, `runner.ts`, `metrics.ts`, `overview.ts`, `webview.ts`, `summary.ts`, profile parsing and types), the `interpreter` setting's scope, tests and docs. Profile format: `run.roots` and `snapshot_kept_mb`, both optional. |
+| Tests | On Python 3.13.0, macOS ARM: the Rust-required parity check (124 checks, also on 3.9.6), `static_regression_test.py`, `server_lifecycle_test.py`, `policy_test.py` and `stop_and_module_test.py` (also on 3.9.6, now with two roots under both guard modes), `npm run test:runtime` (with the new `test_interpreter_roots.js`), `npm run test:guard`, `npm run lint:rust`, `npm run lint:client` and `npm run format:check` pass. The allocator thresholds were set from a measured run on macOS (316.5 MB kept after 1.5 million small dicts were freed; a small program: 0.2 MB); not measured on Linux. Not run: a VSIX build, the real VS Code smoke test (per-folder interpreter and the report card were not seen in a window), Windows, Linux, Ruff. |
+
+### 1.7.0 (December 9, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.7.0; `CHANGELOG.md` has a 1.7.0 section. The change is in the profiler (`cli.py`, `runner.py`, `guard.py`), `pmg_check.py`, both policy loaders (`exclude`), the policy schema, tests and docs. |
+| Tests | On Python 3.13.0, macOS ARM: the Rust-required parity check (124 checks, also on 3.9.6), `static_regression_test.py`, `server_lifecycle_test.py` and `policy_test.py` (also on 3.9.6), `npm run test:runtime` with the new `stop_and_module_test.py` (also on 3.9.6), `npm run test:guard`, the 13 client test files, `npm run lint:rust`, `npm run lint:client` and `npm run format:check` pass. The signal tests are POSIX only and were not run on Windows or Linux. Ruff was not run. |
+| Real code | `pmg_check.py --exclude '{{*'` on the example catalogue checks 800 files and passes; without it, the cookiecutter template made the run incomplete (exit 2). No VSIX was built. |
+
+### 1.6.0 (December 9, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.6.0; `CHANGELOG.md` has a 1.6.0 section. The change is 12 new static rules in both servers (`messages.json`, both visitors, a new `module_growth` pass, both trait tables), the policy schema's rule list and starter snippet, and docs. |
+| Source tests | The Rust-required parity check passes on Python 3.13.0 and 3.9.6 (124 checks, with the new fixture `performance_cases.py`, also with every expression in parentheses). `static_regression_test.py`, `server_lifecycle_test.py` and `policy_test.py` pass on both versions; the 13 client test files pass; `npm run lint:rust`, `npm run lint:client` and `npm run format:check` are clean. Ruff was not run. |
+| Real code | `pmg_check.py` on the two example repositories reproduced the plan's prototype counts (for example 2 and 28 `io-wait.http-no-timeout`, 1 `memory-swell.module-growth`), with no new finding in this project's own code; samples from the standard library and installed packages were read for false alarms, which led to the `limit(n).toPandas()` exception. |
+| Not run | `test:runtime` and `test:guard` (no profiler change), a VSIX build, the real VS Code smoke test. |
+
 ### 1.5.4 (December 9, 2026)
 
 | Gate | Status |

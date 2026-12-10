@@ -24,7 +24,7 @@ SHIPPED = (
     re.compile(r'extension/bin/guardian-server(\.exe)?'),
     re.compile(r'extension/src/python/[^/]+\.py'),
     re.compile(r'extension/src/python/messages\.json'),
-    re.compile(r'extension/src/python/(rules|pmg_profiler)/[^/]+\.py'),
+    re.compile(r'extension/src/python/(rules|pmg_profiler|pmg_service)/[^/]+\.py'),
     re.compile(r'extension/src/python/libs/(?!.*__pycache__/).+\.py'),
     re.compile(r'extension/src/python/libs/[^/]+\.dist-info/.+'),
 )
@@ -49,6 +49,7 @@ def check_package(archive):
             'pmg_profiler/timeline.py', 'pmg_profiler/retention.py', 'pmg_profiler/sources.py',
             'pmg_profiler/line_monitor.py', 'pmg_profiler/trace_function.py', 'pmg_profiler/gc_recorder.py',
             'pmg_profiler/report.py', 'pmg_profiler/allocations.py', 'pmg_profiler/guard.py',
+            'pmg_profiler/service.py', 'pmg_service/sitecustomize.py',
             'libs/pygls/__init__.py', 'libs/cattrs/__init__.py', 'libs/lsprotocol/types.py',
             'libs/exceptiongroup/__init__.py', 'libs/typing_extensions.py',
         )}

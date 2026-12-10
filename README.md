@@ -6,7 +6,7 @@ Python Memory Guardian (PMG) is a VS Code extension that finds Python code that 
 
 ## Key capabilities
 
-- **Warnings while you type.** 26 rules find memory and concurrency patterns that cost more than they appear to. Examples are a full table in memory at one time, a new object per row, a list made only for one loop, a cache that only grows, and a call that blocks in `async def`. Each warning names the function and the variable, and gives a better pattern. The numbers in the warnings come from your own Python interpreter.
+- **Warnings while you type.** 38 rules find memory, CPU, I/O and concurrency patterns that cost more than they appear to. Examples are a full table in memory at one time, a new object per row, a list made only for one loop, a cache that only grows, a call that blocks in `async def`, row-by-row pandas code, a Spark Python UDF, and a `requests` call without a timeout. Each warning names the function and the variable, and gives a better pattern. The numbers in the warnings come from your own Python interpreter.
 - **A policy for your project.** A `.memory-guardian.json` file sets the level of each rule, limits suppression comments and declares calls that your project does not allow. A command applies the same policy in a CI job.
 - **Time for each line.** A sampler measures each line and divides its time into Python time, native time (C code) and wait time.
 - **Memory evidence.** Fast mode observes process RSS. Precise snapshots show live traced block bytes and allocation source paths. Sampled growth stays at process scope; it cannot identify an allocating line or thread.

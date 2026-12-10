@@ -24,6 +24,8 @@
 !src/python/messages.json
 !src/python/rules/*.py
 !src/python/pmg_profiler/*.py
+# The startup hook of service profiling (PYTHONPATH=<this folder>).
+!src/python/pmg_service/*.py
 # Of the bundled packages, only their Python files and their dist-info folders (licences).
 !src/python/libs/**/*.py
 !src/python/libs/*.dist-info/**

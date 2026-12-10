@@ -9,6 +9,7 @@ mod index;
 mod list_once;
 mod lsp;
 mod messages;
+mod module_growth;
 mod policy;
 mod positions;
 mod syntax;

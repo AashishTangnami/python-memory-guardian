@@ -13,7 +13,7 @@ export function parseProfile(json: string): Profile | undefined {
       || typeof p.python !== 'string' || typeof p.gil_split !== 'boolean'
       || !number(p.wall_s) || !['fast', 'precise', 'off'].includes(p.memory_mode)
       || !record(p.files) || !record(p.functions ?? {}) || !record(p.file_hashes ?? {})) return undefined;
-    if (![p.peak_traced_mb, p.rss_peak_mb, p.unattributed_peak_mb, p.native_untraced_mb].every(v => v == null || number(v))) return undefined;
+    if (![p.peak_traced_mb, p.rss_peak_mb, p.unattributed_peak_mb, p.native_untraced_mb, p.snapshot_kept_mb].every(v => v == null || number(v))) return undefined;
     if (!['cpu_s', 'samples', 'interval_s', 'snapshots', 'rss_start_mb', 'rss_end_mb']
       .every(k => p[k] == null || number(p[k]))) return undefined;
     if (p.rss_kind != null && !['current', 'peak'].includes(p.rss_kind)) return undefined;
@@ -103,7 +103,8 @@ export function parseProfile(json: string): Profile | undefined {
     if (p.run != null && (!record(p.run) || !Array.isArray(p.run.argv) || !p.run.argv.every((a: unknown) => typeof a === 'string')
       || (p.run.started_at != null && typeof p.run.started_at !== 'string') || typeof p.run.platform !== 'string'
       || (p.run.command != null && (!Array.isArray(p.run.command) || !p.run.command.every((a: unknown) => typeof a === 'string')))
-      || (p.run.cwd != null && typeof p.run.cwd !== 'string'))) return undefined;
+      || (p.run.cwd != null && typeof p.run.cwd !== 'string')
+      || (p.run.roots != null && (!Array.isArray(p.run.roots) || !p.run.roots.every((a: unknown) => typeof a === 'string'))))) return undefined;
     const count = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
     const identifier = (v: unknown) => typeof v === 'string' || count(v);
     const source = (v: unknown) => record(v) && typeof v.file === 'string' && count(v.line) && typeof v.function === 'string';

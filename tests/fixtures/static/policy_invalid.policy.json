@@ -30,5 +30,6 @@
     "pointer-chasing": 2
   },
   "suppression": {"require_reason": "yes", "forbid": ["heap-inflation", "nope", 5], "more": 1},
+  "exclude": ["templates/*", "", 7],
   "surprise": true
 }

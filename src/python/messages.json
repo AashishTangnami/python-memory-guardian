@@ -94,5 +94,41 @@
   "single-thread-stall.cpu-thread": {
     "sized": "ℹ️ Single-Threaded Stall (CPython {py_version}, GIL {gil_state}): {func}() runs a pure-Python loop over the data it is given and makes no I/O or GIL-releasing native calls, so these threads take turns on the GIL instead of running in parallel. Threads are the right tool for I/O-bound work (network, disk, database) and for native libraries that release the GIL (hashing, compression, NumPy, Polars, PyArrow). For CPU-bound Python use ProcessPoolExecutor, move the loop into Polars/NumPy, or run on a free-threaded build (3.13t/3.14t).",
     "neutral": "ℹ️ Single-Threaded Stall: {func}() runs a pure-Python loop over the data it is given and makes no I/O or GIL-releasing native calls. On standard (GIL) CPython builds only one thread executes Python code at a time, so these threads take turns instead of running in parallel. Threads are the right tool for I/O-bound work and for native libraries that release the GIL. For CPU-bound Python use ProcessPoolExecutor, move the loop into Polars/NumPy, or run on a free-threaded build (3.13t/3.14t)."
+  },
+  "cpu-bound.pandas-iterrows": {
+    "neutral": "⚠️ CPU-Bound: iterrows() builds a new pandas Series for every row and runs the loop body in Python, which is usually orders of magnitude slower than column operations, and each row Series converts its values to one common dtype. Express the work on whole columns (df[\"a\"] * df[\"b\"], numpy.where, Series.map with a dict, merge, groupby). When a loop cannot be avoided, itertuples() is much faster and keeps each column's dtype."
+  },
+  "cpu-bound.pandas-apply-rows": {
+    "neutral": "⚠️ CPU-Bound: apply(..., axis=1) calls the Python function once per row and passes each row as a new Series, so the work runs at Python speed with per-row overhead. Use column operations instead (arithmetic on columns, numpy.where, the .str and .dt accessors, merge). If the function has to stay, loop over itertuples(), or compile the work on the underlying NumPy arrays (for example with Numba)."
+  },
+  "cpu-bound.polars-map-elements": {
+    "neutral": "⚠️ CPU-Bound: map_elements() calls a Python function once per value. That runs under the GIL and stops Polars from optimizing the expression or running it in parallel. Use native expressions where they exist (pl.when().then(), the .str and .dt namespaces, arithmetic). When Python code is needed, map_batches() passes a whole Series at once. Set return_dtype if the call stays."
+  },
+  "cpu-bound.spark-python-udf": {
+    "neutral": "⚠️ CPU-Bound: a Python UDF sends every row from the JVM to a Python worker and back, one row at a time, and Spark's optimizer cannot see inside it. Use the built-in functions in pyspark.sql.functions where they exist. Otherwise a pandas_udf processes Arrow batches, with much less overhead per row."
+  },
+  "cpu-bound.strptime-loop": {
+    "neutral": "ℹ️ CPU-Bound: datetime.strptime() is implemented in Python (the _strptime module), so calling it once per value inside a loop adds up for many values. For ISO 8601 text, datetime.fromisoformat() is implemented in C and much faster. For a column of values, pandas.to_datetime(values, format=...) parses them in one call. Fine for a small number of values."
+  },
+  "memory-swell.spark-to-pandas": {
+    "neutral": "⚠️ Memory Swell: toPandas() collects every row of the Spark DataFrame into the driver's memory and converts it to pandas, a common cause of driver out-of-memory errors. Reduce the data in Spark first (filter, select, aggregate, limit), write large results to storage instead, or stream rows with toLocalIterator(). Setting spark.sql.execution.arrow.pyspark.enabled makes the conversion cheaper but still loads everything."
+  },
+  "memory-swell.to-dict-records": {
+    "neutral": "ℹ️ Memory Swell: to_dict(\"records\") builds one Python dict per row, with a separate object for every cell, which usually needs several times the DataFrame's own memory. If the rows are only iterated, use itertuples(). To serialize, use to_json(orient=\"records\") or write Parquet. To send rows to a database, use to_sql(), or executemany() over itertuples()."
+  },
+  "memory-swell.module-growth": {
+    "neutral": "ℹ️ Memory Swell: `{name}` is created empty at module level, and a function adds to it while nothing in this file removes from it. In a long-running process (a web server, a worker, a warm serverless instance) it then keeps every item for the life of the process. Bound it (collections.deque(maxlen=N), an LRU cache), remove items when they are done, or keep the data per request. Fine for a registry that is filled once at start-up."
+  },
+  "memory-swell.mutable-default": {
+    "neutral": "⚠️ Memory Swell: the default value of `{name}` is created once, when the function is defined, and this function adds to it. Every call that uses the default shares and grows the same object, which keeps all earlier items alive. Use None as the default and create a new object inside the function: `if {name} is None: {name} = []` (or {}). If the default is meant as a cache, use functools.lru_cache with a maxsize instead, which bounds it."
+  },
+  "text-inflation.whole-object": {
+    "neutral": "ℹ️ Text Inflation: {call} reads the whole object into memory as one bytes value, and decoding or parsing it usually makes a second copy. For large objects, stream it: iterate the body in chunks (iter_chunks() or iter_lines() on a boto3 StreamingBody, chunks() on an Azure StorageStreamDownloader), or pass the stream to a reader that accepts a file object."
+  },
+  "io-wait.http-no-timeout": {
+    "neutral": "⚠️ IO Wait: {call} has no timeout, and requests waits for ever by default, so one server that stops answering blocks this worker for good. Pass timeout=(connect_seconds, read_seconds), for example timeout=(3.05, 30). The requests documentation says that nearly all production code should set it."
+  },
+  "io-wait.client-in-loop": {
+    "neutral": "⚠️ IO Wait: {call} creates a new client on every iteration of the loop. Each one opens its own connections (create_engine also its own pool), so the loop pays the connection set-up each time and can run out of sockets or database connections. Create the client once, before the loop, and reuse it."
   }
 }

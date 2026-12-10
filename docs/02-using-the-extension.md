@@ -12,7 +12,9 @@ Python Memory Guardian combines static warnings with runtime measurements. Use t
 
 ## Interpreter and backend
 
-Set `pythonMemoryGuardian.interpreter` to the interpreter your project uses, for example `/usr/bin/python3`, `C:\Python312\python.exe`, or the full path to `.venv/bin/python`. An empty setting uses `python3` (or `python` on Windows) from VS Code's PATH. The default Python backend runs its language server and profiler with that interpreter. The optional Rust backend uses a packaged native server for static analysis; profiling still uses Python. Select it with `pythonMemoryGuardian.backend: "rust"` only if the installed package contains the matching Rust binary.
+Set `pythonMemoryGuardian.interpreter` to the interpreter your project uses, for example `/usr/bin/python3`, `C:\Python312\python.exe`, or the full path to `.venv/bin/python`. An empty setting uses `python3` (or `python` on Windows) from VS Code's PATH.
+
+**Profile Current File** picks the interpreter for each file. It uses the setting of the file's workspace folder (the setting can differ per folder in a multi-root workspace). When that is empty, it uses the nearest virtual environment: a `.venv` or `venv` folder in the file's folder or a parent folder, up to the workspace folder. A repository with one environment per project, such as an integration catalogue with `integrations/<name>/.venv`, then profiles each project on its own environment without any setting. The interpreter probe and the Python language server use the workspace-level setting only, because there is one of each per window. The default Python backend runs its language server and profiler with that interpreter. The optional Rust backend uses a packaged native server for static analysis; profiling still uses Python. Select it with `pythonMemoryGuardian.backend: "rust"` only if the installed package contains the matching Rust binary.
 
 The interpreter probe measures details such as object sizes and GIL state, and warnings quote them. If it fails, warnings use wording without those measurements. Check **View → Output → Python Memory Guardian** for probe and server errors.
 
@@ -55,6 +57,10 @@ Source navigation from the report works only while the file still matches the pr
 ### Overview
 
 Run duration, CPU and sample counts, Python GC collection counts and pauses, top sampled lines, and process RSS over time (plus retained Python bytes in precise mode; the chart is hidden in time-only mode). Unavailable GC evidence is labelled unavailable. A positive **Process RSS residual** is an uncertain process-level difference, not measured native allocations. RSS can stay high after memory is released and has no allocating-line provenance. Click a verified source line to open it. In precise mode, drag across the chart to narrow **Memory diagnosis** to that time window.
+
+In precise mode, a **Kept by the allocator** card appears when the process still holds at least 50 MB more than at its start, beyond what Python still holds and the profiler's own memory, although Python freed at least 50 MB it had traced. That memory is kept by the memory allocator for reuse, not by your objects. The card says how to lower it: process the data in smaller batches first, and in a long-running Linux service also `MALLOC_ARENA_MAX=2`, jemalloc or recycling workers. `.pmg/summary.json` gives the same advice in `next_steps`.
+
+Every workspace folder counts as your code when you profile, the file's own first. A framework opened as a second folder beside the integration that uses it is then measured line by line instead of being treated as a library.
 
 **Phases** splits the run by what the main thread was doing: contiguous stretches in one function at a chosen depth of its call stack (picked automatically; **Shallower** and **Deeper** change it). Each phase shows its duration, peak traced memory, peak RSS and **new RSS**: process memory the phase needed beyond what earlier phases had already made resident. That is how to compare two variants run in one process: on `generators.py`, both eager phases needed over 300 MB of new RSS and every streaming phase needed none, although total RSS stayed high. A phase's **Memory diagnosis** button narrows the diagnosis to it, and **Focus stacks** limits the Stack Explorer and Top functions to stacks through that function.
 
@@ -158,7 +164,7 @@ All commands start with **Python Memory Guardian:** in the Command Palette.
 | `Rust server binary not found` | the installed package has no Rust binary for this platform; switch `pythonMemoryGuardian.backend` back to `python` |
 | Profile command does nothing | Save the file and make sure it runs as a script |
 | Status bar says *profile stale* | you edited the file after profiling it; profile again |
-| No inline labels after a run | the profile is stale, or only files under the opened folder count as your code (library and standard-library frames are excluded). For containers, check the path mappings |
+| No inline labels after a run | the profile is stale, or the file is outside every workspace folder: only files under the workspace folders count as your code (library and standard-library frames are excluded). Add the folder of other code you want measured, such as a framework in another repository, to the workspace. For containers, check the path mappings |
 | Precise mode is slow | expected for allocation-heavy code. Use fast mode for timing, a smaller input, or precise mode for one function |
 
 For container and path issues, see [container and remote setup](03-container-setup.md#troubleshooting).

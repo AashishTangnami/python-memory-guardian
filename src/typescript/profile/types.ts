@@ -39,6 +39,8 @@ export interface Profile {
   rss_start_mb?: number | null; rss_end_mb?: number | null;
   timeline?: [number, number, number][]; // elapsed seconds, traced MB, process RSS MB
   peak_traced_mb: number | null; rss_peak_mb: number | null; native_untraced_mb: number | null;
+  /** precise: most RSS one tracemalloc snapshot left resident (profiler memory). Newer profiles only. */
+  snapshot_kept_mb?: number | null;
   /** precise mode: MB held at the peak whose tracebacks never reached the user's code. */
   unattributed_peak_mb?: number | null; frames?: number | null;
   /** precise mode: elapsed seconds at which the script stopped tracemalloc; memory evidence ends there. */
@@ -65,7 +67,9 @@ export interface Profile {
   /** precise mode scoped to one function (--trace-function): its name, traced calls, traced seconds. */
   trace_function?: { name: string; calls: number; traced_s: number } | null;
   /** How the run was started: the script's own arguments, UTC start time, sys.platform. Used to compare runs. */
-  run?: { argv: string[]; started_at: string | null; platform: string; command?: string[]; cwd?: string };
+  run?: { argv: string[]; started_at: string | null; platform: string; command?: string[]; cwd?: string;
+    /** The folders whose files count as your code (`--root`, possibly several). Newer profiles only. */
+    roots?: string[] };
   process_id?: number;
   /** Source snapshots are allocation provenance; sampled growth is a process observation only. */
   memory_attribution?: 'process-observation';

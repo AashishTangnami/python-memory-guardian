@@ -1,6 +1,6 @@
 [package]
 name = "guardian-server"
-version = "1.5.4"
+version = "1.9.2"
 edition = "2021"
 
 [dependencies]

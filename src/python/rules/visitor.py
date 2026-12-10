@@ -13,8 +13,9 @@ from .syntax import (
     scope_nodes, stored_into,
 )
 from .tables import (
-    AGGREGATORS, BLOCKING_CALLS, CONCAT_FIRST_ARG_CALLS, CONCAT_SEQUENCE_CALLS, EXECUTOR_CTORS,
-    EXECUTOR_METHODS, PANDAS_LOADERS, QUEUE_CTORS, START_METHOD_CALLS, THREAD_CTORS,
+    AGGREGATORS, BLOCKING_CALLS, CLIENT_CTORS, CONCAT_FIRST_ARG_CALLS, CONCAT_SEQUENCE_CALLS,
+    EXECUTOR_CTORS, EXECUTOR_METHODS, GROW_METHODS, HTTP_CALLS, PANDAS_LOADERS, QUEUE_CTORS, SPARK_UDF,
+    START_METHOD_CALLS, STRPTIME, THREAD_CTORS,
 )
 from .threads import classify
 
@@ -65,6 +66,22 @@ def _names_fork(call: ast.Call) -> bool:
     method = call.args[0] if call.args else next(
         (k.value for k in call.keywords if k.arg == "method"), None)
     return isinstance(method, ast.Constant) and method.value == "fork"
+
+
+def _is_int(node, value: int) -> bool:
+    """An int literal equal to `value`; `True` is a bool, not the int 1."""
+    return isinstance(node, ast.Constant) and type(node.value) is int and node.value == value
+
+
+def _is_text(node, value: str) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value == value
+
+
+def _mutable_literal(node) -> bool:
+    """A list, dict or set display, or `list()` / `dict()` / `set()` with no argument."""
+    return isinstance(node, (ast.List, ast.Dict, ast.Set)) or (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        and node.func.id in {"list", "dict", "set"} and not node.args and not node.keywords)
 
 
 class Visitor(ast.NodeVisitor):
@@ -141,6 +158,7 @@ class Visitor(ast.NodeVisitor):
         for expr in node.decorator_list:
             self.visit(expr)
         self._check_cache_decorators(node)
+        self._check_mutable_defaults(node)
         a = node.args
         params = a.posonlyargs + a.args + [a.vararg] + a.kwonlyargs + [a.kwarg]
         for expr in [p.annotation for p in params if p and p.annotation] + a.defaults + [
@@ -288,8 +306,41 @@ class Visitor(ast.NodeVisitor):
         pass
 
     # ---- memory swell: unbounded caches
+    def _check_mutable_defaults(self, fn):
+        """A mutable default that the function grows: every call that uses the default shares it.
+        Quiet when the function rebinds the parameter (`acc = list(acc)`) or only reads it."""
+        a = fn.args
+        positional = a.posonlyargs + a.args
+        pairs = list(zip(positional[len(positional) - len(a.defaults):], a.defaults)) + [
+            (arg, d) for arg, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None]
+        for arg, default in pairs:
+            if not _mutable_literal(default):
+                continue
+            name, grown, rebound = arg.arg, False, False
+            for n in scope_nodes(fn):
+                parent = self.parents.get(n)
+                if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in GROW_METHODS
+                        and isinstance(n.func.value, ast.Name) and n.func.value.id == name):
+                    grown = True
+                elif isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id == name and (
+                        (isinstance(parent, ast.Assign) and n in parent.targets)
+                        or (isinstance(parent, (ast.AugAssign, ast.AnnAssign)) and parent.target is n)):
+                    grown = True        # `acc[key] = value`
+                elif isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, (ast.Store, ast.Del)):
+                    if isinstance(parent, ast.AugAssign) and parent.target is n:
+                        grown = True    # `acc += rows` extends a list in place
+                    else:
+                        rebound = True
+                elif (isinstance(n, ast.ExceptHandler) and n.name == name) or (
+                        isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) == name):
+                    rebound = True
+            if grown and not rebound:
+                self.add(default, "memory-swell.mutable-default", W, {"name": name}, subject=name)
+
     def _check_cache_decorators(self, fn):
         for d in fn.decorator_list:
+            if not isinstance(d, ast.Call) and self.q(d) == SPARK_UDF:
+                self.add(d, "cpu-bound.spark-python-udf", W)   # bare @udf; @udf(...) is a call
             unbounded = self.q(d) == "functools.cache" or (
                 isinstance(d, ast.Call) and self.q(d.func) == "functools.lru_cache"
                 and _maxsize_none(d))
@@ -424,6 +475,7 @@ class Visitor(ast.NodeVisitor):
         # stall: blocking call in async def
         if self.async_stack[-1] and (q in BLOCKING_CALLS or q in policy.blocking_calls):
             self.add(f, "single-thread-stall.async-blocking", W, {"call": f"{q}()"})
+        self._check_performance(node, f, q)
         # threads: threading.Thread(target=fn)
         if q in THREAD_CTORS:
             for k in node.keywords:
@@ -445,6 +497,42 @@ class Visitor(ast.NodeVisitor):
                         self.add(info.cycle_edge, "cyclic-reference", I, subject=f.id,
                                  related=[(f, f"{f.id} is instantiated inside a loop here")])
         self.generic_visit(node)
+
+    def _check_performance(self, node: ast.Call, f: ast.AST, q: str) -> None:
+        """cpu-bound.*, io-wait.* and the data-engineering memory rules (= visitor.rs
+        `check_performance`). A call by name sits on the callee; a method sits on its name."""
+        kw = {k.arg: k.value for k in node.keywords}
+        if q in HTTP_CALLS and "timeout" not in kw and None not in kw:     # None: a **mapping may pass it
+            self.add(f, "io-wait.http-no-timeout", W, {"call": f"{q}()"})
+        if self.loop_depth and q in CLIENT_CTORS:
+            self.add(f, "io-wait.client-in-loop", W, {"call": f"{q}()"})
+        if q == SPARK_UDF:
+            self.add(f, "cpu-bound.spark-python-udf", W)
+        if self.loop_depth and q == STRPTIME:
+            self.add(f, "cpu-bound.strptime-loop", I)
+        if not isinstance(f, ast.Attribute):
+            return
+        span = (f.end_lineno, f.end_col_offset - len(f.attr), f.end_col_offset)
+        recv = dotted(f.value)
+        if f.attr == "iterrows" and not node.args and not node.keywords:
+            self.add(node, "cpu-bound.pandas-iterrows", W, span=span, subject=recv)
+        if f.attr == "apply" and "axis" in kw and (_is_int(kw["axis"], 1) or _is_text(kw["axis"], "columns")):
+            self.add(node, "cpu-bound.pandas-apply-rows", W, span=span, subject=recv)
+        if f.attr == "map_elements":
+            self.add(node, "cpu-bound.polars-map-elements", W, span=span, subject=recv)
+        if f.attr == "toPandas" and not (isinstance(f.value, ast.Call) and isinstance(f.value.func, ast.Attribute)
+                                         and f.value.func.attr == "limit"):     # `.limit(n).toPandas()` is bounded
+            self.add(node, "memory-swell.spark-to-pandas", W, span=span, subject=recv)
+        if f.attr == "to_dict" and ((node.args and _is_text(node.args[0], "records"))
+                                    or ("orient" in kw and _is_text(kw["orient"], "records"))):
+            self.add(node, "memory-swell.to-dict-records", I, span=span, subject=recv)
+        if f.attr == "readall" and not node.args and not node.keywords \
+                and not (isinstance(f.value, ast.Name) and f.value.id == "self"):
+            self.add(node, "text-inflation.whole-object", I, {"call": "readall()"}, span=span, subject=recv)
+        if f.attr == "read" and not node.args and not node.keywords and isinstance(f.value, ast.Subscript) \
+                and _is_text(f.value.slice, "Body"):
+            self.add(node, "text-inflation.whole-object", I, {"call": '["Body"].read()'}, span=span,
+                     subject=dotted(f.value.value))
 
     def _check_thread_target(self, target: ast.AST):
         if self.facts.get("gil_state") == "disabled":

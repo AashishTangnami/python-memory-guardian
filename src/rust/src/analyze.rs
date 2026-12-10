@@ -8,6 +8,7 @@ use tree_sitter::{Node, Parser};
 use crate::index::*;
 use crate::list_once::*;
 use crate::messages::*;
+use crate::module_growth::module_growth;
 use crate::policy::{parse_suppression, Policy};
 use crate::positions::*;
 use crate::tables::{DEFAULT_TRAITS, RULE_TRAITS};
@@ -76,6 +77,7 @@ pub(crate) fn analyze(text: &str, uri: &Url, facts: &Facts, policy: &Policy) -> 
     };
     v.visit(root);
     v.out.extend(list_once(root, src));
+    v.out.extend(module_growth(root, src, &v.idx.imports));
 
     let mut seen = HashSet::new();
     let mut diags = Vec::new();

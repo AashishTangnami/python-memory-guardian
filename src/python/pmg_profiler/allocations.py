@@ -71,13 +71,17 @@ def _frames(record, native, limit):
         return None
 
 
-def _under_root(filename, root):
+def _under_root(filename, roots):
+    """`filename` is in one of the folders `roots` (one path, or a tuple of them)."""
     if not filename or filename.startswith("<"):
         return False
-    try:
-        return os.path.commonpath((os.path.abspath(filename), root)) == root
-    except ValueError:
-        return False
+    for root in ((roots,) if isinstance(roots, str) else roots):
+        try:
+            if os.path.commonpath((os.path.abspath(filename), root)) == root:
+                return True
+        except ValueError:
+            pass
+    return False
 
 
 def _site_source(frames, root, domain):
@@ -152,7 +156,7 @@ class AllocationRecorder:
         # Resolve the folder only: resolving the file name itself would follow a link planted at it.
         path = Path(path)
         self.path = path.parent.resolve() / path.name
-        self.root = os.path.abspath(root)
+        self.root = (os.path.abspath(root),) if isinstance(root, str) else tuple(os.path.abspath(r) for r in root)
         self.overwrite = overwrite
         self.max_sites = int(max_sites)
         self.max_frames = int(max_frames)

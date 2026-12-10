@@ -228,9 +228,11 @@ def policy_checks(names, facts):
     problems = json.loads(read("policy_invalid.problems.json"))
     # Wrong container types, in two more files: one message per file, in the order the files were sent.
     types = {"uri": "file:///repo/a", "path": "a/.memory-guardian.json", "text": json.dumps({
-        "version": 1.0, "disallowed_calls": {}, "required_arguments": 3, "names": "x", "rules": [], "suppression": 1})}
+        "version": 1.0, "disallowed_calls": {}, "required_arguments": 3, "names": "x", "rules": [], "suppression": 1,
+        "exclude": "tests"})}
     type_problems = ["`version` must be 1", "`disallowed_calls` must be a list", "`required_arguments` must be a list",
-                     "`names` must be an object", "`rules` must be an object", "`suppression` must be an object"]
+                     "`names` must be an object", "`rules` must be an object", "`suppression` must be an object",
+                     "`exclude` must be a list of glob patterns"]
     lists = {"uri": "file:///repo/b", "path": "b/.memory-guardian.json", "text": json.dumps({
         "names": {"blocking_calls": 5}, "suppression": {"forbid": "heap-inflation"}})}
     list_problems = ["`names.blocking_calls` must be a list of dotted names",
@@ -375,7 +377,7 @@ if __name__ == "__main__":
         print("SKIP " + msg + "\n     Checking the Python server on its own instead.")
     failures = 0
     fixtures = ("sample.py", "native_patterns.py", "edge_cases.py", "scope_cases.py", "new_rules_cases.py",
-                "list_once_cases.py", "static_semantics_cases.py")
+                "list_once_cases.py", "static_semantics_cases.py", "performance_cases.py")
     plain = {}
     for fixture in fixtures:
         text = open(os.path.join(FIXTURES, fixture), encoding="utf-8").read()
@@ -385,7 +387,8 @@ if __name__ == "__main__":
                 py = run(SERVERS["python"], prof, text, order=py_order)
                 if pname == "measured":
                     plain[fixture] = {(row[0], row[4]) for row in py}
-                if fixture in {"scope_cases.py", "new_rules_cases.py", "list_once_cases.py", "static_semantics_cases.py"}:
+                if fixture in {"scope_cases.py", "new_rules_cases.py", "list_once_cases.py", "static_semantics_cases.py",
+                               "performance_cases.py"}:
                     expected = set()
                     for line, source in enumerate(text.splitlines()):
                         if '# expect:' in source:

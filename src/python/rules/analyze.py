@@ -8,6 +8,7 @@ from lsprotocol import types as lsp
 
 from .index import index_file
 from .list_once import _list_once
+from .module_growth import _module_growth
 from .messages import render
 from .policy import EMPTY, MARKER as SUPPRESS, SEVERITY, Policy
 from .positions import _range, _scopes, prefix, scope_label
@@ -52,6 +53,7 @@ def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Polic
     v = Visitor(index_file(tree), facts, tree, policy)
     v.visit(tree)
     v.out.extend(_list_once(tree, v.parents))
+    v.out.extend(_module_growth(tree, v.idx.imports, v.parents))
     scopes = _scopes(tree)
 
     diags, seen = [], set()

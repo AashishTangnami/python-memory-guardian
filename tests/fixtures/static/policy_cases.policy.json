@@ -3,6 +3,7 @@
   "version": 1,
   "rules": {
     "heap-inflation": "error",
+    "io-wait": "off",
     "memory-swell": "hint",
     "memory-swell.list-arg": "off",
     "memory-swell.unbounded-queue": "warning",

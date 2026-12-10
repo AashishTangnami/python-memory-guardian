@@ -48,7 +48,7 @@ export class ProfileView implements vscode.Disposable {
   constructor(
     private readonly ctx: vscode.ExtensionContext,
     private readonly diagnostics: () => vscode.DiagnosticCollection | undefined,
-    private readonly interpreter: () => string,
+    private readonly interpreter: (file?: vscode.Uri) => string,
     private readonly container: () => ContainerConfig | undefined = () => undefined,
   ) {
     this.staticDiagnostics = new StaticDiagnostics({

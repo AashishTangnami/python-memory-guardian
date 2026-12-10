@@ -28,7 +28,7 @@ Conventions:
 | `schema` | integer | all | Format version: 3 |
 | `script` | string | all | The profiled script |
 | `python` | string | all | Python version, for example `"3.13.0"` |
-| `run` | object | all | `argv`: the script arguments. `started_at`: start time, UTC, ISO 8601. `platform`: `sys.platform`. New runs also include `command` (the exact profiler argument array) and `cwd` (the working directory) |
+| `run` | object | all | `argv`: the script arguments. `started_at`: start time, UTC, ISO 8601. `platform`: `sys.platform`. New runs also include `command` (the exact profiler argument array) and `cwd` (the working directory), and since 1.8.0 `roots`: the folders whose files count as your code (`--root`, possibly several). A profile from [service mode](cli.md#service-mode-one-profile-per-call) also has `service`: `name`, `entry`, `call` (number), `pid`, `thread`, `outcome` (`returned`, or `raised` and the exception type), `skipped_concurrent_calls` and `started_unix_s` |
 | `process_id` | integer | all | PID of the profiled interpreter. Child processes need their own traces |
 | `memory_mode` | string | all | `"fast"`, `"precise"` or `"off"` |
 | `wall_s` | number | all | Run duration, from the start of the script to its end |
@@ -54,6 +54,7 @@ Conventions:
 | `rss_kind` | string | all | How the profiler read RSS: `"current"` (Linux, macOS, Windows), `"peak"` (only the highest value so far is available), or `null` |
 | `rss_start_mb`, `rss_end_mb`, `rss_peak_mb` | number or null | F, P | Process memory (RSS) at the start, end, and highest observation. Null in time-only mode or when the platform reader is unavailable |
 | `peak_traced_mb` | number | P | Highest traced Python memory |
+| `snapshot_kept_mb` | number | P | The most process memory that one `tracemalloc` snapshot was seen to leave resident: profiler memory, not your program's. Since 1.8.0. The extension subtracts it before it reports memory as kept by the allocator |
 | `tracemalloc_peak_mb` | number | P | Largest bookkeeping of `tracemalloc` itself. This is profiler memory, not memory of your program |
 | `native_untraced_mb` | number or null | P | Legacy field name for an uncertain process RSS residual: peak RSS less initial RSS, peak traced bytes and tracer bookkeeping. `null` within the uncertainty margin (twice the largest tracer bookkeeping plus the snapshot memory that stayed resident), with lost tracing, or with `--trace-function`. A reported value still includes that snapshot memory. A positive value is not a native allocation measurement and has no allocating Python line |
 | `native_memory` | object | all | `status: "unavailable"`, `reason`, and `rss_residual_mb` (number or null). Native allocation events require a separate allocator backend |

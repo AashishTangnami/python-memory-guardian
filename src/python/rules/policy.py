@@ -67,6 +67,7 @@ class Policy:
     unbounded_queues: frozenset = frozenset()
     declared: dict = field(default_factory=dict)        # code -> Declared
     by_call: dict = field(default_factory=dict)         # call -> [Declared]: disallowed, then required
+    exclude: tuple = ()                                 # glob patterns; only pmg_check.py reads them
 
     def level(self, code: str) -> str | None:
         """The level the policy gives `code`; None when a built-in rule keeps its own severity."""
@@ -269,8 +270,23 @@ def load(text: str) -> tuple[Policy, list[str]]:
             problems.extend(f"`suppression`: unknown key `{k}`"
                             for k in sorted(set(suppression) - {"require_reason", "forbid"}))
 
+    # `exclude`: files that pmg_check.py leaves out. The servers check the patterns and do not use them:
+    # the editor analyses the files you open.
+    if "exclude" in raw:
+        if not isinstance(raw["exclude"], list):
+            problems.append("`exclude` must be a list of glob patterns")
+        else:
+            kept = []
+            for i, pattern in enumerate(raw["exclude"]):
+                if isinstance(pattern, str) and pattern:
+                    kept.append(pattern)
+                else:
+                    problems.append(f"`exclude[{i}]` must be a non-empty glob pattern")
+            policy.exclude = tuple(kept)
+
     # `$schema` is what editors add to name a JSON schema; it is accepted and not read.
-    top = {"$schema", "version", "disallowed_calls", "required_arguments", "names", "rules", "suppression"}
+    top = {"$schema", "version", "disallowed_calls", "required_arguments", "names", "rules", "suppression",
+           "exclude"}
     problems.extend(f"unknown key `{k}`" for k in sorted(set(raw) - top))
     return policy, problems
 

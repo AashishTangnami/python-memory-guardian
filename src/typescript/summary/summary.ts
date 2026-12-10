@@ -7,7 +7,7 @@
 import { Comparison } from '../compare/compare';
 import { normPath } from '../profile/index';
 import { runNotes } from '../profile/labels';
-import { hasExitSnapshot, heat, isGrowingRetention, processResidualMb } from '../profile/metrics';
+import { allocatorRetention, allocatorRetentionAdvice, hasExitSnapshot, heat, isGrowingRetention, processResidualMb } from '../profile/metrics';
 import { FuncEntry, LineEntry, Profile, Thresholds } from '../profile/types';
 import { diagnose } from '../report/model/diagnosis';
 import { phases } from '../report/model/phases';
@@ -148,6 +148,8 @@ function nextSteps(p: Profile, s: { stale: string[]; growing: { file: string; li
   // Truncation alone is not actionable: at the default depth almost every stack is cut. Memory that never reached
   // your code is.
   if ((p.unattributed_peak_mb ?? 0) >= 1) out.push(`${p.unattributed_peak_mb} MB held at the peak never reached your code within ${p.frames ?? 2} frames; raise pythonMemoryGuardian.profile.frames to attribute it (slower).`);
+  const retained = allocatorRetention(p);
+  if (retained) out.push(allocatorRetentionAdvice(retained));
   if (s.fewSamples) out.push('Some time values come from fewer than 10 samples; repeat the run or lengthen the workload before relying on them.');
   if (!s.comparison) out.push('Before changing code, save this run as a baseline (Save Profile as Baseline); after the change, profile with the same workload and mode and compare.');
   else if (s.comparison.result.warnings.length) out.push('The compared runs differ in environment or workload (see comparison.warnings); confirm under the same conditions before trusting the changes.');

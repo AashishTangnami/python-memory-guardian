@@ -2,7 +2,7 @@
   "name": "python-memory-guardian",
   "displayName": "Python Memory Guardian",
   "description": "Static + runtime analysis for CPython: flags heap inflation, RAM fragmentation, text inflation, memory swell and single-threaded stalls as you type, and measures per-line time (Python / native / system) and memory with a built-in low-overhead profiler.",
-  "version": "1.5.4",
+  "version": "1.9.2",
   "publisher": "your-publisher-id",
   "license": "MIT",
   "engines": {
@@ -84,7 +84,8 @@
         "pythonMemoryGuardian.interpreter": {
           "type": "string",
           "default": "",
-          "description": "Interpreter your code runs on. It is probed at startup (object sizes, GIL state, allocator) so diagnostics quote numbers for that exact Python; the Python backend also runs on it (3.9+). Empty = python3/python on PATH."
+          "scope": "resource",
+          "description": "Interpreter your code runs on. It is probed at startup (object sizes, GIL state, allocator) so diagnostics quote numbers for that exact Python; the Python backend also runs on it (3.9+). Empty = python3/python on PATH. Profile Current File uses the setting of the file's workspace folder; when it is empty, the nearest .venv or venv folder from the file's folder up to its workspace folder."
         },
         "pythonMemoryGuardian.profile.memoryMode": {
           "type": "string",
@@ -270,7 +271,7 @@
     "package": "vsce package",
     "test": "npm run compile && npm run test:parity && npm run test:runtime && npm run test:guard",
     "test:guard": "node scripts/py.js tests/guard/memory_guard_test.py && node tests/guard/test_memory_guard.js",
-    "test:runtime": "node scripts/py.js tests/profiler/profiler_regression_test.py && node scripts/py.js tests/profiler/runtime_acceptance_test.py && node scripts/py.js tests/profiler/diagnostics_test.py && node scripts/py.js tests/profiler/allocation_backend_test.py && node scripts/py.js tests/static/server_lifecycle_test.py && node scripts/py.js tests/static/policy_test.py && node scripts/py.js tests/profiler/profiler_test.py && node tests/client/test_model.js && node tests/client/test_allocation_model.js && node tests/client/test_report.js && node tests/client/test_compare.js && node tests/client/test_summary.js && node tests/client/test_run_options.js && node tests/client/test_report_entry.js && node tests/client/test_editor_events.js && node tests/client/test_extension_lifecycle.js && node tests/client/test_policy.js && node tests/client/test_container.js && node tests/client/test_staging.js && node tests/client/test_pmg_writes.js",
+    "test:runtime": "node scripts/py.js tests/profiler/profiler_regression_test.py && node scripts/py.js tests/profiler/runtime_acceptance_test.py && node scripts/py.js tests/profiler/diagnostics_test.py && node scripts/py.js tests/profiler/allocation_backend_test.py && node scripts/py.js tests/static/server_lifecycle_test.py && node scripts/py.js tests/static/policy_test.py && node scripts/py.js tests/profiler/profiler_test.py && node scripts/py.js tests/profiler/stop_and_module_test.py && node scripts/py.js tests/profiler/service_test.py && node scripts/py.js tests/profiler/service_environments_test.py && node tests/client/test_model.js && node tests/client/test_allocation_model.js && node tests/client/test_report.js && node tests/client/test_compare.js && node tests/client/test_summary.js && node tests/client/test_run_options.js && node tests/client/test_report_entry.js && node tests/client/test_editor_events.js && node tests/client/test_extension_lifecycle.js && node tests/client/test_policy.js && node tests/client/test_interpreter_roots.js && node tests/client/test_container.js && node tests/client/test_staging.js && node tests/client/test_pmg_writes.js",
     "bundle": "esbuild src/typescript/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --target=node18 --sourcemap"
   },
   "dependencies": {

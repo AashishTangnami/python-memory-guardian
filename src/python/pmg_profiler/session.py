@@ -19,7 +19,7 @@ from .trace_function import TraceFunction
 
 
 class Profiler:
-    def __init__(self, root: str, interval: float, memory: str, frames: int = 2,
+    def __init__(self, root, interval: float, memory: str, frames: int = 2,
                  monitoring: str = 'off', trace_function: str | None = None):
         self.interval = interval
         self.mode = memory
