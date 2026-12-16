@@ -9,7 +9,7 @@ import threading
 
 from .backends import prepare_capture
 from .cli import Options
-from .common import check_output_folder, write_json_atomic
+from .common import check_output_folder, print_summary, write_json_atomic
 from .target import resolve_target
 
 
@@ -71,6 +71,8 @@ def run(options: Options, entry_point: str) -> int:
         os.makedirs(os.path.dirname(out), exist_ok=True)
         write_json_atomic(out, capture.report(target.script))
         sys.stderr.write(f"[pmg] profile written to {out}\n")
+        if not ns._guard_child:         # a guarded run: the supervisor prints it, for the final profile
+            print_summary(out)
 
     try:
         # No wrapper around exec: launcher frames consume the target's tracemalloc depth.

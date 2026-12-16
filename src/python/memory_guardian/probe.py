@@ -3,6 +3,11 @@ Interpreter probe for Python Memory Guardian.
 
 Run by the VS Code client with the user's configured interpreter:
     <python> probe.py   ->  prints one JSON object of "facts" to stdout.
+The checker and the language server import it instead (memory_guardian.probe).
+
+Run as a script, it has this package's folder first on sys.path, and the client copies it alone into
+a container. So it imports only the standard library, nothing from this package, and no module in
+this folder may have the name of a standard-library module.
 
 Every number is MEASURED on that interpreter (sys.getsizeof / tracemalloc),
 so diagnostics never quote byte counts from a different Python version.

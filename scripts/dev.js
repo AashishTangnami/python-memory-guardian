@@ -292,7 +292,7 @@ if (cargo) {
   const sources = path.join(root, 'src', 'rust', 'src');
   const manifestFile = path.join(root, 'src', 'rust', 'Cargo.toml');
   // The Rust server holds the message texts from the time it was built.
-  const messages = path.join(root, 'src', 'python', 'messages.json');
+  const messages = path.join(root, 'src', 'python', 'memory_guardian', 'messages.json');
   /** Time and size of every file that the Rust build reads. A watcher also reports events for a file
    *  that did not change (seen on macOS), so an event starts a build only when this differs. */
   const stamp = () => {

@@ -291,7 +291,7 @@ const sent = policies => policies.map(p => [p.uri, p.path]);
   const [validation] = manifest.contributes.jsonValidation;
   assert.strictEqual(validation.fileMatch, FILE);
   const schema = JSON.parse(fs.readFileSync(path.join(root, validation.url), 'utf8'));
-  const codes = Object.keys(JSON.parse(fs.readFileSync(path.join(root, 'src/python/messages.json'), 'utf8')))
+  const codes = Object.keys(JSON.parse(fs.readFileSync(path.join(root, 'src/python/memory_guardian/messages.json'), 'utf8')))
     .filter(key => !key.startsWith('_'));
   const selectors = [...new Set([...codes, ...codes.map(code => code.split('.')[0]), 'policy'])].sort();
   const { rules, suppression, names, disallowed_calls: disallowed, required_arguments: required } = schema.properties;

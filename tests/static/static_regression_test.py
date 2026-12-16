@@ -17,8 +17,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "static-acceptance"
 sys.path.insert(0, str(ROOT / "src" / "python"))
-import probe
-import rules
+from memory_guardian import probe, rules
 import parity_test
 
 REPORT = None
@@ -166,8 +165,8 @@ class StaticRegressions(unittest.TestCase):
         # much of the surrounding code the rule checked (evidence.strength), and whether the named
         # alternative keeps behaviour (fix_safety). Every code needs both values in both servers.
         import re
-        from rules import tables
-        codes = {key for key in json.loads((ROOT / "src/python/messages.json").read_text()) if not key.startswith("_")}
+        from memory_guardian.rules import tables
+        codes = {key for key in json.loads((ROOT / "src/python/memory_guardian/messages.json").read_text()) if not key.startswith("_")}
         self.assertEqual(set(tables.RULE_TRAITS), codes, "one entry per rule code, no more")
         for strength, safety in tables.RULE_TRAITS.values():
             self.assertIn(strength, ("syntactic", "structural"))

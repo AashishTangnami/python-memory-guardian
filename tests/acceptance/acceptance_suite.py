@@ -240,7 +240,7 @@ def worker(module_name, out):
 def rust_fresh():
     binary = ROOT / 'src' / 'rust' / 'target' / 'release' / ('guardian-server.exe' if os.name == 'nt' else 'guardian-server')
     sources = list((ROOT / 'src' / 'rust' / 'src').rglob('*.rs'))
-    sources += [ROOT / 'src' / 'rust' / 'Cargo.toml', ROOT / 'src' / 'rust' / 'Cargo.lock', ROOT / 'src' / 'python' / 'messages.json']
+    sources += [ROOT / 'src' / 'rust' / 'Cargo.toml', ROOT / 'src' / 'rust' / 'Cargo.lock', ROOT / 'src' / 'python' / 'memory_guardian' / 'messages.json']
     present = [p for p in sources if p.exists()]
     return binary.is_file() and all(binary.stat().st_mtime_ns >= p.stat().st_mtime_ns for p in present)
 
@@ -394,8 +394,8 @@ def main(argv=None):
                          'observed': 'Overhead measurement not requested; incomplete.', 'limitation': LIMITS[9]})
     counts = {status: sum(case['status'] == status for case in cases) for status in ('passed', 'failed', 'skipped', 'unsupported')}
     python_source = ROOT / 'src' / 'python'
-    source_paths = [python_source / 'pmg_profile.py', python_source / 'pmg_diagnostics.py', python_source / 'messages.json',
-                    *sorted((python_source / 'pmg_profiler').glob('*.py')), *sorted((python_source / 'rules').glob('*.py')),
+    source_paths = [python_source / 'pmg_profile.py', python_source / 'pmg_diagnostics.py', python_source / 'memory_guardian' / 'messages.json',
+                    *sorted((python_source / 'pmg_profiler').glob('*.py')), *sorted((python_source / 'memory_guardian').glob('*.py')), *sorted((python_source / 'memory_guardian' / 'rules').glob('*.py')),
                     *sorted((ROOT / 'src' / 'rust' / 'src').glob('*.rs'))]
     report = {'recorded_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'python': sys.version, 'executable': sys.executable, 'cwd': str(ROOT),

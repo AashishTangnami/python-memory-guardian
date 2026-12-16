@@ -7,7 +7,7 @@ import re
 from .index import index_file
 from .list_once import _list_once
 from .module_growth import _module_growth
-from .messages import render
+from .messages import render, summary
 from .model import Diagnostic, Location, RelatedInformation
 from .policy import EMPTY, MARKER as SUPPRESS, SEVERITY, Policy
 from .positions import _range, _scopes, prefix, scope_label
@@ -83,6 +83,7 @@ def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Polic
         diags.append(Diagnostic(
             range=rng, severity=severity, source=SOURCE, code=fd.key, related_information=related,
             message=head + (render(fd.key, facts, fd.local) if fd.text is None else fd.text) + rejected,
+            summary=head + (summary(fd.key, fd.local) if fd.text is None else fd.text) + rejected,
             data={"schema_version": 3, "analysis": "static", "category": fd.key,
                   "severity": int(severity), "level_source": level_source,
                   "status": "potential", "confidence": "static",

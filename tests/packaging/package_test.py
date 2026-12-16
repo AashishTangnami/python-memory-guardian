@@ -23,8 +23,8 @@ SHIPPED = (
     re.compile(r'extension/(images/icon\.png|dist/extension\.js|schemas/memory-guardian-policy\.schema\.json)'),
     re.compile(r'extension/bin/guardian-server(\.exe)?'),
     re.compile(r'extension/src/python/[^/]+\.py'),
-    re.compile(r'extension/src/python/messages\.json'),
-    re.compile(r'extension/src/python/(rules|pmg_profiler|pmg_service)/[^/]+\.py'),
+    re.compile(r'extension/src/python/memory_guardian/messages\.json'),
+    re.compile(r'extension/src/python/(memory_guardian|memory_guardian/rules|pmg_profiler|pmg_service)/[^/]+\.py'),
     re.compile(r'extension/src/python/libs/(?!.*__pycache__/).+\.py'),
     re.compile(r'extension/src/python/libs/[^/]+\.dist-info/.+'),
 )
@@ -40,11 +40,12 @@ def check_package(archive):
         names = set(package.namelist())
         python = 'extension/src/python/'
         required = {'extension/dist/extension.js', 'extension/schemas/memory-guardian-policy.schema.json'} | {python + name for name in (
-            'guardian_server.py', 'messages.json', 'probe.py', '_vendor.py',
-            'pmg_profile.py', 'pmg_diagnostics.py', 'pmg_check.py', 'rules/policy.py',
-            'rules/__init__.py', 'rules/tables.py', 'rules/messages.py', 'rules/syntax.py', 'rules/index.py',
-            'rules/model.py', 'rules/module_growth.py',
-            'rules/threads.py', 'rules/visitor.py', 'rules/list_once.py', 'rules/positions.py', 'rules/analyze.py',
+            'guardian_server.py', '_vendor.py', 'pmg_profile.py', 'pmg_diagnostics.py', 'pmg_check.py',
+            'memory_guardian/__init__.py', 'memory_guardian/lsp.py', 'memory_guardian/check.py',
+            'memory_guardian/probe.py', 'memory_guardian/messages.json',
+            *('memory_guardian/rules/' + name for name in (
+                '__init__.py', 'policy.py', 'tables.py', 'messages.py', 'syntax.py', 'index.py', 'model.py',
+                'module_growth.py', 'threads.py', 'visitor.py', 'list_once.py', 'positions.py', 'analyze.py')),
             'pmg_profiler/__init__.py', 'pmg_profiler/_contract.py', 'pmg_profiler/common.py', 'pmg_profiler/cli.py', 'pmg_profiler/runner.py',
             'pmg_profiler/backends.py', 'pmg_profiler/target.py',
             'pmg_profiler/session.py', 'pmg_profiler/measurements.py', 'pmg_profiler/system.py',

@@ -163,36 +163,54 @@ An entry that the analysis cannot use is ignored, and the rest of the file still
 
 ## Check from the command line
 
-The editor shows findings for the files that are open. `pmg_check.py` runs the same analysis on every file of a folder and sets an exit status, for a terminal, a CI job or a pre-commit hook.
+The editor shows findings for the files that are open. The check command runs the same analysis on every file of a folder and sets an exit status, for a terminal, a CI job or a pre-commit hook. It runs on Python 3.9 or later with the standard library.
 
 ### Get the command
 
-Keep `src/python/pmg_check.py` beside `probe.py`, `messages.json` and the `rules` folder. The checker runs on Python 3.9 or later with the standard library. You can get these files in either of two ways.
+Install the [Python package](05-build-and-release.md#the-python-package), which gives the command `pmg`:
 
-- Clone or download [the repository](https://github.com/AashishTangnami/python-memory-guardian). Nothing has to be built or installed.
-- Use the copy in the installed extension: the `src/python` folder inside the extension's folder.
+```bash
+pip install python-memory-guardian
+pmg check
+```
+
+The name of the package is `python-memory-guardian`. `pmg` on PyPI is another project.
+
+Install it into the environment that runs your code: the sizes that `--format full` and `pmg explain` quote are measured on the Python that runs the command.
+
+You can also run the command without an install. `src/python/pmg_check.py` is the same command as `pmg check`: it takes the same options and gives the same output and exit status. Keep the file beside the `memory_guardian` folder, which holds the command with the rules, the messages and the interpreter probe. You get both from a clone of the repository, where nothing has to be built, or from the `src/python` folder inside the folder of the installed extension.
+
+```bash
+python path/to/src/python/pmg_check.py
+```
 
 ### Run it
 
 ```
-python path/to/src/python/pmg_check.py
+pmg check [--policy FILE] [--fail-on LEVEL] [--format concise|full|json] [--exclude GLOB ...] [PATH ...]
 ```
 
-Without arguments it checks the Python files in the current folder and below. It prints one line per finding and ends with one line that states the result:
+Without arguments it checks the Python files in the current folder and below. It prints one line per finding, with the rule code last in brackets, and ends with one line that states the result:
 
 ```
-app/db.py:2:16: warning heap-inflation load() › `cur` — ⚠️ Heap Inflation candidate (CPython 3.13.0): fetchall() materializes the remaining result rows at once. [...]
-app/jobs.py:5:12: error policy.subprocess-timeout export() — Project policy `subprocess-timeout`: subprocess.run() must pass `timeout=`.
+app/db.py:2:16: warning: load() › `cur` — fetchall() loads all remaining result rows at once; iterate the cursor or use fetchmany()  [heap-inflation]
+app/jobs.py:5:12: error: export() — Project policy `subprocess-timeout`: subprocess.run() must pass `timeout=`.  [policy.subprocess-timeout]
+Each line is a summary. --format full prints the whole message of each finding; pmg explain CODE explains one rule.
 Files checked: 2. Findings: error 1, warning 1. Result: fail, 1 at or above error.
 ```
 
-(The first message is shortened here; the command prints the whole text on one line.)
+The findings go to standard output. Problems (a file that cannot be analysed, a policy entry that cannot be used), the line about summaries and the result line go to standard error.
 
-The findings go to standard output. Problems (a file that cannot be analysed, a policy entry that cannot be used) and the result line go to standard error.
+Each line is a summary: the function and the name that the finding is about, the pattern, and the usual fix after the semicolon. It is the same text on every Python. The editor shows a longer message for the same finding, with the cost, the conditions of the fix and the alternatives. To read it:
 
 ```
-python path/to/src/python/pmg_check.py [--policy FILE] [--fail-on LEVEL] [--format text|json] [--exclude GLOB ...] [PATH ...]
+pmg explain heap-inflation      # the whole message of one rule, how to silence it, how to change its level
+pmg explain memory-swell        # the rules of one group
+pmg explain                     # every rule with its summary
+pmg check --format full         # the whole message on the line of each finding
 ```
+
+`pmg explain` exists only in the Python package; with `pmg_check.py`, use `--format full`.
 
 | Option | Effect |
 |---|---|
@@ -200,7 +218,9 @@ python path/to/src/python/pmg_check.py [--policy FILE] [--fail-on LEVEL] [--form
 | `--policy FILE` | use this policy for every file. Without it, each file uses the nearest `.memory-guardian.json` above it |
 | `--exclude GLOB` | leave out files and folders that match, relative to the `PATH` they were found under; a file named as a `PATH` is matched relative to the current folder. Repeat it for several patterns. The policy's [`exclude`](#leave-files-out-of-the-check) list applies too, and the result line then says how many files it left out |
 | `--fail-on LEVEL` | the lowest level that fails the run: `hint`, `info`, `warning` or `error` (default `error`). Findings below it are printed and do not fail the run |
-| `--format` | `text` (default): one line per finding, `path:line:column: level code message`. `json`: a list of objects with `path`, `line`, `column`, `end_line`, `end_column`, `level`, `code` and `message`. Lines and columns start at 1, and columns count characters |
+| `--format` | `concise` (default): `path:line:column: level: summary  [code]`. `full`: `path:line:column: level code message`, with the whole message of the editor on the one line; this was the only text format before 1.11.0, and `text` is still accepted as its name. `json`: a list of objects with `path`, `line`, `column`, `end_line`, `end_column`, `level`, `code`, `summary` and `message`. Lines and columns start at 1, and columns count characters. For a rule that your policy declares, the summary and the message are the same text |
+
+A script should read `--format json`. The two text formats are for people; their wording can change with a release.
 
 | Exit status | Result line | Meaning |
 |---|---|---|
@@ -210,29 +230,43 @@ python path/to/src/python/pmg_check.py [--policy FILE] [--fail-on LEVEL] [--form
 
 A policy problem fails the run so that a typing error in the policy cannot let a CI job pass. For the same reason an empty `--policy` value, such as an unset variable in a CI script, is an error and not a request for the nearest file.
 
-The numbers that some messages quote (object sizes, the Python version) come from the Python that runs the command.
-
 ### In a CI job
 
-A GitHub Actions job that fails on a finding at the level `error`. The second checkout puts the command in a folder whose name starts with a dot, so the check skips the command's own source:
+A GitHub Actions job that fails on a finding at the level `error`:
 
 ```yaml
 steps:
   - uses: actions/checkout@v4
+  - uses: actions/setup-python@v5
+    with:
+      python-version: "3.12"
+  - run: pip install python-memory-guardian   # add ==<version>, so that a new release does not change the result of your job
+  - run: pmg check
+```
+
+To use a checkout of the tool and no install, put it in a folder whose name starts with a dot, so that the check skips the tool's own source, and run `python .memory-guardian-tool/src/python/pmg_check.py`:
+
+```yaml
   - uses: actions/checkout@v4
     with:
       repository: AashishTangnami/python-memory-guardian
       path: .memory-guardian-tool
-      # ref: a release tag, so that a new release does not change the result of your job
-  - uses: actions/setup-python@v5
-    with:
-      python-version: "3.12"
-  - run: python .memory-guardian-tool/src/python/pmg_check.py
 ```
 
 ### As a pre-commit hook
 
-[pre-commit](https://pre-commit.com) passes the changed Python files as paths:
+[pre-commit](https://pre-commit.com) passes the changed Python files as paths. The repository has a hook, `pmg-check`. pre-commit installs the Python package into an environment of its own and runs `pmg check`:
+
+```yaml
+repos:
+  - repo: https://github.com/AashishTangnami/python-memory-guardian
+    rev: <a tag or a commit that has .pre-commit-hooks.yaml>
+    hooks:
+      - id: pmg-check
+        # args: [--fail-on, warning]    # the default fails on a finding at the level error
+```
+
+Each file is checked under the nearest `.memory-guardian.json`, and the policy's `exclude` list applies. With a checkout of your own instead, use a local hook:
 
 ```yaml
 repos:

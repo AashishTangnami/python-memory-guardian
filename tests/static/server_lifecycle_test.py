@@ -2,13 +2,16 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src' / 'python'))
-import guardian_server as server
+import _vendor  # noqa: F401  (the bundled pygls, as the guardian_server.py launcher loads it)
+import memory_guardian
+from memory_guardian import lsp as server
 
 
 class ServerLifecycle(unittest.TestCase):
@@ -65,18 +68,43 @@ class ServerLifecycle(unittest.TestCase):
 class Versions(unittest.TestCase):
     def test_one_version_in_every_place_and_a_changelog_section_for_it(self):
         """Every change that ships raises the version (docs/05-build-and-release.md, Version numbers).
-        The manifest, its lock file, the Rust crate and the Python server each hold the number, and
-        neither server reads the manifest."""
+        The manifest, its lock file, the Rust crate and the Python package each hold the number, and
+        neither server reads the manifest. The Python server and the pip package (pyproject.toml) read
+        the package's `__version__`, so they cannot differ from it."""
         root = Path(__file__).resolve().parents[2]
         manifest = json.loads((root / 'package.json').read_text(encoding='utf-8'))['version']
         lock = json.loads((root / 'package-lock.json').read_text(encoding='utf-8'))
         cargo = re.search(r'^version = "([^"]+)"', (root / 'src' / 'rust' / 'Cargo.toml').read_text(encoding='utf-8'), re.M)
         self.assertRegex(manifest, r'^\d+\.\d+\.\d+$')
         found = {'package-lock.json': lock['version'], 'package-lock.json packages': lock['packages']['']['version'],
-                 'src/rust/Cargo.toml': cargo and cargo.group(1), 'guardian_server.py': server.server.version}
+                 'src/rust/Cargo.toml': cargo and cargo.group(1), 'memory_guardian/__init__.py': memory_guardian.__version__,
+                 'memory_guardian/lsp.py': server.server.version}
         self.assertEqual(found, dict.fromkeys(found, manifest))
+        project = (root / 'pyproject.toml').read_text(encoding='utf-8')
+        self.assertIn('dynamic = ["version", "readme"]', project, 'the pip package holds no version number of its own')
+        self.assertNotRegex(project, r'(?m)^version\s*=')
+        self.assertIn('[tool.hatch.version]\npath = "src/python/memory_guardian/__init__.py"', project)
         sections = re.findall(r'^## (.+)$', (root / 'CHANGELOG.md').read_text(encoding='utf-8'), re.M)
         self.assertEqual(sections[0], manifest, 'the first section of CHANGELOG.md is for the current version')
+
+    def test_the_check_before_an_upload_stops_for_a_wrong_tag_and_for_the_licence_placeholder(self):
+        """scripts/ci/publish_check.py runs first in publish-python.yml, because a version that is on
+        PyPI can never be replaced. LICENSE is tested as it is now: with the placeholder, every run fails."""
+        root = Path(__file__).resolve().parents[2]
+        placeholder = '<copyright holder>' in (root / 'LICENSE').read_text(encoding='utf-8')
+
+        def run(*arguments):
+            done = subprocess.run([sys.executable, str(root / 'scripts' / 'ci' / 'publish_check.py'), *arguments],
+                                  capture_output=True, text=True, encoding='utf-8', timeout=60)
+            return done.returncode, done.stderr
+
+        for arguments in ((), ('',), ('v' + memory_guardian.__version__,)):     # by hand, on a branch, on the right tag
+            status, err = run(*arguments)
+            self.assertEqual((status, 'LICENSE still says' in err), (1, True) if placeholder else (0, False), err)
+            self.assertNotIn('the tag', err)
+        status, err = run(memory_guardian.__version__)                          # the number without the v
+        self.assertEqual(status, 1)
+        self.assertIn(f'the tag must be v{memory_guardian.__version__}', err)
 
 
 if __name__ == '__main__':

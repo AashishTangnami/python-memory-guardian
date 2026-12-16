@@ -11,12 +11,16 @@ import signal
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILER = ROOT / 'src' / 'python' / 'pmg_profile.py'
+# A free-threaded build samples no time per line: the profile says so in `stack_sampling`, and a run
+# in fast mode has no line data. There, these tests check everything but the sampled lines.
+SAMPLED = not sysconfig.get_config_var('Py_GIL_DISABLED')
 
 # A server that does real work per request, the shape of an API that runs a pipeline step.
 SERVER = '''
@@ -67,6 +71,27 @@ def line_times(profile, name):
     return {}
 
 
+def stop_with_its_program(process):
+    """Kill a profiler that still runs, and the program that it profiles. Under the memory guard the
+    program is in a session of its own (guard.supervise), so the group of `process` does not hold it.
+    Left alive, it keeps the pipes of the test open, and the test then waits for them without end."""
+    try:
+        children = subprocess.run(['pgrep', '-P', str(process.pid)], capture_output=True, text=True, timeout=10).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        children = []
+    for pid in [process.pid, *map(int, children)]:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        process.communicate(timeout=30)
+    except subprocess.TimeoutExpired:       # another process holds the pipes: give them up, do not wait
+        for stream in (process.stdout, process.stderr):
+            stream.close()
+        process.wait(timeout=30)
+
+
 @unittest.skipIf(os.name != 'posix', 'sends POSIX signals to a process group')
 class StopAServer(unittest.TestCase):
     def serve(self, folder, guard, stop_signal, whole_group):
@@ -95,17 +120,19 @@ class StopAServer(unittest.TestCase):
             _, err = process.communicate(timeout=90)
         finally:
             if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.communicate()
+                stop_with_its_program(process)
         self.assertTrue(out.is_file(), err)
         return process.returncode, json.loads(out.read_text()), err
 
     def check_lines(self, profile, err):
+        self.assertIsNone(profile.get('sampler_error'))
+        if not SAMPLED:
+            self.assertFalse(profile['stack_sampling']['active'], 'a free-threaded build says that it sampled no time')
+            return
         times = line_times(profile, 'server.py')
         self.assertTrue(times, 'no line data for server.py: ' + str(profile.get('sampler_error')) + err)
         work = times.get(8, 0) + times.get(7, 0)       # the loop in pipeline()
         self.assertGreater(work, 0, times)
-        self.assertIsNone(profile.get('sampler_error'))
 
     def test_ctrl_c_with_the_guard_keeps_the_line_data(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -180,7 +207,10 @@ class RunAModule(unittest.TestCase):
             self.assertIn("__main__ app True ['--rows', '5']", run.stdout)
             self.assertEqual(profile['script'], str((folder / 'app' / 'job.py').resolve()))
             self.assertEqual(profile['run']['argv'], ['--rows', '5'])
-            self.assertTrue(line_times(profile, 'job.py'), 'the module counts as your code under the current folder')
+            if SAMPLED:
+                self.assertTrue(line_times(profile, 'job.py'), 'the module counts as your code under the current folder')
+            self.assertEqual([Path(root).resolve() for root in profile['run']['roots']], [folder.resolve()],
+                             'with -m, the current folder is the root of your code')
             run, profile = self.profile(folder, '-m', 'app', 'x')
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("package main ['x']", run.stdout)
@@ -230,10 +260,16 @@ class SeveralRoots(unittest.TestCase):
                         [str(Path(r).relative_to(top)) for r in profile['run']['roots']])
 
             main, pipeline = os.path.join('app', 'main.py'), os.path.join('framework', 'fw', 'pipeline.py')
-            self.assertEqual(files(), ([main], ['app']), 'default: the script folder only')
-            self.assertEqual(files('.', '../framework'), ([main, pipeline], ['app', 'framework']))
-            self.assertEqual(files('.', '../framework', guard='auto'), ([main, pipeline], ['app', 'framework']))
-            self.assertEqual(files('..', '../framework'), ([main, pipeline], ['.']), 'a folder inside another adds nothing')
+
+            def check(found, measured, roots, message=None):
+                """The roots always; the files with line data only where time per line is sampled."""
+                self.assertEqual(found[1], roots, message)
+                self.assertEqual(found[0], measured if SAMPLED else [], message)
+
+            check(files(), [main], ['app'], 'default: the script folder only')
+            check(files('.', '../framework'), [main, pipeline], ['app', 'framework'])
+            check(files('.', '../framework', guard='auto'), [main, pipeline], ['app', 'framework'])
+            check(files('..', '../framework'), [main, pipeline], ['.'], 'a folder inside another adds nothing')
 
 
 if __name__ == '__main__':

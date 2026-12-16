@@ -18,6 +18,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import unittest
 from unittest import mock
@@ -27,6 +28,10 @@ HELPERS = ROOT / 'src' / 'python'
 HOOK = HELPERS / 'pmg_service'
 sys.path.insert(0, str(HELPERS))
 from pmg_profiler import service  # noqa: E402
+
+# A free-threaded build samples no time per line: the profile says so in `stack_sampling`, and a call
+# profiled in fast mode has no line data. There, these tests check everything but the sampled lines.
+SAMPLED = not sysconfig.get_config_var('Py_GIL_DISABLED')
 
 CORE = '''
 def run_pipeline_steps(rows):
@@ -176,7 +181,10 @@ class UvicornStyle(unittest.TestCase):
             self.assertNotEqual(threads[2], threads[0], 'BackgroundTasks run in a pool thread')
             for d in data:
                 times = {path: sum(e['time_s'] for e in lines.values()) for path, lines in d['files'].items()}
-                self.assertGreater(times.get(core, 0), sum(times.values()) / 2, (d['run']['service'], times))
+                if SAMPLED:
+                    self.assertGreater(times.get(core, 0), sum(times.values()) / 2, (d['run']['service'], times))
+                else:
+                    self.assertFalse(d['stack_sampling']['active'], 'a free-threaded build says that it sampled no time')
 
     def test_an_async_entry_awaited_by_the_handler(self):
         with tempfile.TemporaryDirectory() as name:
@@ -190,7 +198,8 @@ class UvicornStyle(unittest.TestCase):
                 err = stop(server)
             data = profiles(folder)
             self.assertEqual([d['run']['service']['entry'] for d in data], ['framework.core:run_async'], err)
-            self.assertIn(str(folder / 'framework' / 'core.py'), data[0]['files'])
+            if SAMPLED:
+                self.assertIn(str(folder / 'framework' / 'core.py'), data[0]['files'])
 
     def test_a_reloader_child_process_profiles_with_its_own_process_id(self):
         with tempfile.TemporaryDirectory() as name:
@@ -285,7 +294,8 @@ console.log(JSON.stringify({{ parsed: true, service: p.run.service, files: Objec
             self.assertEqual(result['service']['entry'], 'framework.core:run_pipeline_steps')
             core = str(host / 'framework' / 'core.py')
             self.assertEqual(result['script'], core)
-            self.assertIn(core, result['files'])
+            if SAMPLED:
+                self.assertIn(core, result['files'])
             self.assertTrue(all(f.startswith(str(host) + os.sep) for f in result['files']), result['files'])
             self.assertTrue(Path(core).is_file(), 'the pipeline lines point at the host copy')
 

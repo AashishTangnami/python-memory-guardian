@@ -6,6 +6,7 @@ import functools
 import json
 import os
 from pathlib import Path
+import sys
 import sysconfig
 import tempfile
 
@@ -123,3 +124,18 @@ def write_json_atomic(path, value) -> None:
         except OSError:
             pass
         raise
+
+
+def print_summary(out) -> None:
+    """Call this when the final profile of a run is written. With PMG_SUMMARY=1, which `pmg profile`
+    sets, it prints the summary of memory_guardian/report.py on standard error. pmg_profile.py run by
+    its path, as the extension and a staged copy run it, has no such variable and prints nothing; a
+    staged copy also has no memory_guardian package. The profile is written by now, so a summary
+    that fails is reported in one line and changes nothing else."""
+    if os.environ.get('PMG_SUMMARY') != '1':
+        return
+    try:
+        from memory_guardian import report
+        report.after_run(out)
+    except Exception as error:
+        sys.stderr.write(f'[pmg] no summary of the run: {error}\n')

@@ -39,8 +39,8 @@ PMG has five parts. They run in different processes.
 | Part | File | Process | Function |
 |---|---|---|---|
 | Extension client | `src/typescript/` | VS Code extension host | Starts the other parts, shows labels and warnings, writes the summary |
-| Language server | `src/python/guardian_server.py` or `src/rust` | Separate process | Analyzes the code and sends warnings |
-| Interpreter probe | `src/python/probe.py` | Your Python, once at start | Measures object sizes and the GIL state of your Python |
+| Language server | `src/python/memory_guardian/lsp.py` or `src/rust` | Separate process | Analyzes the code and sends warnings |
+| Interpreter probe | `src/python/memory_guardian/probe.py` | Your Python, once at start | Measures object sizes and the GIL state of your Python |
 | Profiler | `src/python/pmg_profile.py`, `src/python/pmg_profiler/` | Your Python, as a task | Runs your script and measures time and memory |
 | Report | `src/typescript/report/webview.ts` | VS Code webview | Shows charts, tables and call stacks |
 
@@ -87,10 +87,10 @@ A rule gives a warning only when its pattern is clear. For example, `memory-swel
 
 PMG has two language servers with the same rules:
 
-- **Python server.** It needs Python 3.9 or later on the computer with the editor. The `rules` package uses `ast` to check the source. The server converts the results to the Language Server Protocol (LSP) format.
+- **Python server.** It needs Python 3.9 or later on the computer with the editor. The `memory_guardian.rules` package uses `ast` to check the source. The server converts the results to the Language Server Protocol (LSP) format.
 - **Rust server.** It uses tree-sitter. It does not need Python.
 
-The setting `pythonMemoryGuardian.backend` selects the server. Both servers use the same message file, `src/python/messages.json`. A parity test sends the same files to both servers. The test fails if one server gives a different code, range, severity or message.
+The setting `pythonMemoryGuardian.backend` selects the server. Both servers use the same message file, `src/python/memory_guardian/messages.json`. A parity test sends the same files to both servers. The test fails if one server gives a different code, range, severity or message.
 
 The two parsers do not give the same tree for the same text. The Rust server adjusts three items, so that it reads the text as the Python server does:
 
@@ -122,7 +122,7 @@ If an entry in a policy file is incorrect, the server ignores that entry and sho
 
 A policy changes only how the server treats the syntax of one file. It cannot give the server data about types or about other files.
 
-The command `pmg_check.py` calls the same `rules.analyze` function as the Python server. It uses the Python standard library. It prints the results as text or JSON and sets an exit status. Without a path, it examines the current folder. Its last line gives the result.
+The command `pmg_check.py` calls the same `rules.analyze` function as the Python server. In the pip package, the command is `pmg check`. It uses the Python standard library. It prints one short line for each result, or the full message, or JSON, and sets an exit status. The command `pmg explain` prints the full message of a rule. Without a path, it examines the current folder. Its last line gives the result.
 
 ## 5. Runtime profiler
 
@@ -301,6 +301,10 @@ The format of `summary.json` is `pmg-summary/1`. The file [pmg-summary.schema.js
 [Using the extension](02-using-the-extension.md#the-report) describes each tab of the report and each label in the editor.
 
 The labels show only when the source file is the same as when PMG profiled it. To find this, PMG compares a SHA-1 hash of the current text with the hash in the profile. A change to the file hides its labels. An undo of the change shows them again.
+
+The pip package shows the same report without the editor. The command `pmg report --html` writes one HTML file. The file contains the page of the extension, the profile, and the code that calculates each view. A browser shows the file. The file does not use a network. The command makes the same hash test when it writes the file. A location in your code is a link only if the test passes. The link shows the path and the line, because a browser cannot open an editor.
+
+The command `pmg profile` prints a short summary when the run stops. The command `pmg report` prints the summary again from the profile. The summary shows the totals of the run, the time of each function and line, and, in precise mode, the memory that each line held. It shows a value only if the profile contains the value. It does not contain a diagnosis or a comparison. Those are in the HTML report.
 
 ## 8. How to read the results
 

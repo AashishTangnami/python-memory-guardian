@@ -18,12 +18,19 @@ ROOT = HERE.parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "static"
 CHECK = ROOT / "src" / "python" / "pmg_check.py"
 sys.path.insert(0, str(ROOT / "src" / "python"))
-import rules
-from rules import policy
+from memory_guardian import rules
+from memory_guardian.rules import policy
 
 BAD_LEVEL = "level must be one of off, hint, info, warning, error"
+
+
+def shape(line):
+    """[location, level, code] of a line in the check command's concise format."""
+    head, code = line.rsplit("  [", 1)
+    location, level = head.split(" ")[:2]
+    return [location, level.rstrip(":"), code.rstrip("]")]
 FETCHALL = "def load(cur):\n    rows = cur.fetchall()\n    return rows\n"
-TEXTS = json.loads((ROOT / "src" / "python" / "messages.json").read_text(encoding="utf-8"))["_policy"]
+TEXTS = json.loads((ROOT / "src" / "python" / "memory_guardian" / "messages.json").read_text(encoding="utf-8"))["_policy"]
 
 
 def load(value):
@@ -244,13 +251,14 @@ import sys
 from dataclasses import asdict
 sys.path.insert(0, sys.argv[1])
 before = sys.path.copy()
-import rules
+from memory_guardian import rules
 import pmg_check
 diagnostic, = rules.analyze("rows = cur.fetchall()")
 assert isinstance(diagnostic, rules.Diagnostic)
 assert asdict(diagnostic)["range"]["start"] == {"line": 0, "character": 11}
 assert sys.path == before, sys.path
-unexpected = {"_vendor", "lsprotocol", "pygls", "guardian_server"} & sys.modules.keys()
+assert "memory_guardian.check" in sys.modules
+unexpected = {"_vendor", "lsprotocol", "pygls", "guardian_server", "memory_guardian.lsp"} & sys.modules.keys()
 assert not unexpected, unexpected
 """
         subprocess.run([sys.executable, "-I", "-S", "-c", program, str(CHECK.parent)], check=True, timeout=30)
@@ -417,12 +425,14 @@ class CommandLine(unittest.TestCase):
         return path
 
     def check(self, *arguments, command=None):
-        """(exit status, lines on stdout, lines on stderr without the last line). The last line of
-        stderr, which states the result, is kept in `self.result` (None after a usage error)."""
+        """(exit status, lines on stdout, lines on stderr without the last two). The last line of
+        stderr, which states the result, is kept in `self.result` (None after a usage error). The hint
+        before it, printed after findings in the concise format, is kept in `self.hint` (else None)."""
         run = subprocess.run(command or [sys.executable, str(CHECK), *arguments], cwd=self.root, capture_output=True,
                              text=True, encoding="utf-8", errors="replace", timeout=120)
         err = run.stderr.splitlines()
         self.result = err.pop() if err and err[-1].startswith("Files checked: ") else None
+        self.hint = err.pop() if err and err[-1].startswith("Each line is a summary.") else None
         return run.returncode, run.stdout.splitlines(), err
 
     def test_levels_decide_the_exit_status(self):
@@ -431,7 +441,8 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.check("clean.py"), (0, [], []))
         status, out, err = self.check("a.py")
         self.assertEqual((status, err, len(out)), (0, [], 1))
-        self.assertTrue(out[0].startswith("a.py:2:16: warning heap-inflation load() "), out)
+        self.assertEqual(out[0], "a.py:2:16: warning: load() \u203a `cur` \u2014 " + rules.messages.MESSAGES["heap-inflation"]["short"]
+                         + "  [heap-inflation]")
         self.assertEqual(self.check("--fail-on", "warning", "a.py")[0], 1)
         self.assertEqual(self.check("--fail-on", "hint", "a.py")[0], 1)
         self.assertEqual(self.check("--fail-on", "hint", "clean.py")[0], 0)
@@ -444,7 +455,7 @@ class CommandLine(unittest.TestCase):
             self.write(name, FETCHALL)
         status, out, err = self.check("pkg")
         self.assertEqual((status, err), (1, []))
-        self.assertEqual([line.split(" ")[0:3] for line in out],
+        self.assertEqual([shape(line) for line in out],
                          [[os.path.join("pkg", "a.py") + ":2:16:", "error", "heap-inflation"],
                           [os.path.join("pkg", "b.py") + ":2:16:", "error", "heap-inflation"]])
         # A file named on the command line is analysed even inside a skipped folder; it is listed once.
@@ -458,7 +469,7 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.check("a.py")[0], 1)
         status, out, err = self.check("--policy", str(relaxed), "a.py")
         self.assertEqual((status, err), (0, []))
-        self.assertTrue(out[0].startswith("a.py:2:16: hint heap-inflation "), out)
+        self.assertTrue(out[0].startswith("a.py:2:16: hint: ") and out[0].endswith("  [heap-inflation]"), out)
 
     def test_fail_on_orders_the_four_levels(self):
         self.write("a.py", FETCHALL)
@@ -474,14 +485,14 @@ class CommandLine(unittest.TestCase):
         (self.root / ".memory-guardian.json").write_bytes(b"\xef\xbb\xbf" + b'{"rules": {"heap-inflation": "error"}}')
         status, out, err = self.check("a.py")
         self.assertEqual((status, err), (1, []))
-        self.assertIn(": error heap-inflation ", out[0])
+        self.assertTrue(": error: " in out[0] and out[0].endswith("  [heap-inflation]"), out)
 
     def test_an_empty_policy_option_is_an_error_not_the_nearest_file(self):
         self.write(".memory-guardian.json", {"rules": {"heap-inflation": "error"}})
         self.write("a.py", FETCHALL)
         status, out, err = self.check("--policy", "", "a.py")
         self.assertEqual(status, 2)
-        self.assertIn(": warning heap-inflation ", out[0])      # analysed under the empty policy
+        self.assertTrue(": warning: " in out[0] and out[0].endswith("  [heap-inflation]"), out)     # analysed under the empty policy
         self.assertTrue(err[0].startswith(": the file cannot be read ("), err)
 
     def test_one_line_per_finding_and_columns_in_characters(self):
@@ -490,11 +501,45 @@ class CommandLine(unittest.TestCase):
         self.write("a.py", "s = '\U0001F600\u00e9'; x = eval('1')\n")
         status, out, err = self.check("--fail-on", "warning", "a.py")
         self.assertEqual((status, err), (1, []))
-        self.assertEqual(out, ["a.py:1:15: warning policy.no-eval Project policy `no-eval`: first line "
-                               "other.py:9:9: error fake-code second line"])
+        self.assertEqual(out, ["a.py:1:15: warning: Project policy `no-eval`: first line "
+                               "other.py:9:9: error fake-code second line  [policy.no-eval]"])
+        self.assertEqual(self.check("--format", "full", "a.py")[1],
+                         ["a.py:1:15: warning policy.no-eval Project policy `no-eval`: first line "
+                          "other.py:9:9: error fake-code second line"])
         rows = json.loads("\n".join(self.check("--format", "json", "a.py")[1]))
         self.assertEqual((rows[0]["column"], rows[0]["end_column"]), (15, 19))
         self.assertIn("first line\nother.py", rows[0]["message"])      # JSON keeps the message as written
+        self.assertEqual(rows[0]["summary"], rows[0]["message"], "a declared rule has one text for both")
+
+    def test_the_three_formats_of_one_finding(self):
+        """concise (the default): the rule's short text and the code last. full, and its earlier name
+        text: the code first and the whole message, as before. json: both texts. The hint that names
+        --format full follows concise findings only, and this launcher names no explain command."""
+        self.write("a.py", FETCHALL)
+        short = rules.messages.MESSAGES["heap-inflation"]["short"]
+        status, concise, err = self.check("a.py")
+        self.assertEqual((status, err), (0, []))
+        self.assertEqual(concise, self.check("--format", "concise", "a.py")[1])
+        self.assertEqual(concise, [f"a.py:2:16: warning: load() \u203a `cur` \u2014 {short}  [heap-inflation]"])
+        self.assertEqual(self.hint, "Each line is a summary. --format full prints the whole message of each finding.")
+        status, full, err = self.check("--format", "full", "a.py")
+        self.assertEqual((status, err, self.hint, len(full)), (0, [], None, 1))
+        self.assertTrue(full[0].startswith("a.py:2:16: warning heap-inflation load() \u203a `cur` \u2014 \u26a0\ufe0f Heap Inflation candidate"), full)
+        self.assertGreater(len(full[0]), 3 * len(concise[0]))
+        self.assertEqual(self.check("--format", "text", "a.py")[1], full)
+        (row,) = json.loads("\n".join(self.check("--format", "json", "a.py")[1]))
+        self.assertIsNone(self.hint)
+        self.assertEqual(row["summary"], f"load() \u203a `cur` \u2014 {short}")
+        self.assertTrue(full[0].endswith(row["message"]) and row["message"] != row["summary"])
+        self.write("clean.py", "x = 1\n")
+        self.check("clean.py")
+        self.assertIsNone(self.hint, "no finding, no hint")
+
+    def test_a_refused_suppression_is_explained_in_the_concise_line_too(self):
+        self.write(".memory-guardian.json", {"suppression": {"require_reason": True}})
+        self.write("a.py", FETCHALL.replace("fetchall()", "fetchall()  # memory-guardian: ignore"))
+        status, out, err = self.check("a.py")
+        self.assertTrue(out[0].endswith(TEXTS["suppression-needs-reason"] + "  [heap-inflation]"), out)
 
     def test_a_file_named_twice_is_analysed_once(self):
         self.write("pkg/a.py", FETCHALL)
@@ -519,7 +564,8 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((status, err), (1, []))
         self.assertEqual(json.loads("\n".join(out)), [{
             "path": "a.py", "line": 1, "column": 1, "end_line": 1, "end_column": 5, "level": "error",
-            "code": "policy.no-eval", "message": "Project policy `no-eval`: eval() is not allowed in this project."}])
+            "code": "policy.no-eval", "summary": "Project policy `no-eval`: eval() is not allowed in this project.",
+            "message": "Project policy `no-eval`: eval() is not allowed in this project."}])
         self.write("a.py", "x = 1\n")
         self.assertEqual(self.check("--format", "json", "a.py"), (0, ["[]"], []))
 
@@ -531,7 +577,7 @@ class CommandLine(unittest.TestCase):
         self.write("other.py", FETCHALL)
         status, out, err = self.check("bad", "broken.py", "other.py", "missing.py")
         self.assertEqual(status, 2)
-        self.assertEqual([line.split(" ")[0:3] for line in out],
+        self.assertEqual([shape(line) for line in out],
                          [[os.path.join("bad", "a.py") + ":2:16:", "error", "heap-inflation"],
                           ["other.py:2:16:", "warning", "heap-inflation"]])
         self.assertEqual(err[:3], ["missing.py: not analysed (no such file or folder)",
@@ -593,7 +639,7 @@ class CommandLine(unittest.TestCase):
         self.write("pkg/a.py", FETCHALL)
         status, out, err = self.check("--fail-on", "warning")
         self.assertEqual((status, err, len(out)), (1, [], 1))
-        self.assertTrue(out[0].startswith(os.path.join("pkg", "a.py") + ":2:16: warning heap-inflation "), out)
+        self.assertTrue(out[0].startswith(os.path.join("pkg", "a.py") + ":2:16: warning: "), out)
 
     def test_the_last_line_states_the_result(self):
         self.write("a.py", FETCHALL)
@@ -619,9 +665,8 @@ class CommandLine(unittest.TestCase):
     def test_it_runs_from_a_copy_without_the_bundled_packages(self):
         """The documented standalone files must produce the same output as a full checkout."""
         copy = self.root / "copy"
-        shutil.copytree(CHECK.parent / "rules", copy / "rules", ignore=shutil.ignore_patterns("__pycache__"))
-        for name in ("pmg_check.py", "probe.py", "messages.json"):
-            shutil.copyfile(CHECK.parent / name, copy / name)
+        shutil.copytree(CHECK.parent / "memory_guardian", copy / "memory_guardian", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copyfile(CHECK, copy / "pmg_check.py")
         environment = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         isolated = [sys.executable, "-S"]      # -S: no site-packages, so no installed lsprotocol either
 

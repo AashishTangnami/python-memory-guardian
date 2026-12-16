@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from .common import SCHEMA, write_json_atomic
+from .common import SCHEMA, print_summary, write_json_atomic
 
 MIB = 1 << 20
 MAX_REPORT_BYTES = 8 * MIB
@@ -346,6 +346,7 @@ def supervise(ns, arguments, profiler_path, script, out):
     if reason:
         sys.stderr.write('[pmg] memory guard stopped the run: ' + reason + '\n')
     sys.stderr.write('[pmg] guarded profile written to ' + out + '\n')
+    print_summary(out)
     return 130 if reason == 'interrupted' else 3 if reason else code if code >= 0 else 1
 
 

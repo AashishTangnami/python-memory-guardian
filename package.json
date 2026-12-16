@@ -2,7 +2,7 @@
   "name": "python-memory-guardian",
   "displayName": "Python Memory Guardian",
   "description": "Static + runtime analysis for CPython: flags heap inflation, RAM fragmentation, text inflation, memory swell and single-threaded stalls as you type, and measures per-line time (Python / native / system) and memory with a built-in low-overhead profiler.",
-  "version": "1.9.3",
+  "version": "1.12.0",
   "publisher": "your-publisher-id",
   "license": "MIT",
   "engines": {
@@ -260,6 +260,9 @@
     "lint": "npm run format:check && npm run lint:client && npm run lint:python && npm run lint:rust",
     "vendor:python": "node -e \"require('fs').rmSync('src/python/libs',{recursive:true,force:true})\" && uv pip install --python-version 3.9 --target src/python/libs --no-deps --only-binary=:all: -r requirements.txt",
     "build:rust": "cargo build --release --manifest-path src/rust/Cargo.toml",
+    "build:python": "uv build --out-dir dist/python",
+    "build:report": "node scripts/build-report.js",
+    "test:wheel": "npm run build:python && node scripts/py.js tests/packaging/wheel_test.py",
     "generate:contracts": "node scripts/generate-contracts.js",
     "check:contracts": "node scripts/generate-contracts.js --check",
     "compile": "tsc -p ./ && npm run bundle",
@@ -273,7 +276,7 @@
     "package": "vsce package",
     "test": "npm run compile && npm run test:parity && npm run test:runtime && npm run test:guard",
     "test:guard": "node scripts/py.js tests/guard/memory_guard_test.py && node tests/guard/test_memory_guard.js",
-    "test:runtime": "npm run check:contracts && node scripts/py.js tests/profiler/profile_contract_test.py && node tests/client/test_contracts.js && node scripts/py.js tests/profiler/profiler_regression_test.py && node scripts/py.js tests/profiler/runtime_acceptance_test.py && node scripts/py.js tests/profiler/diagnostics_test.py && node scripts/py.js tests/profiler/allocation_backend_test.py && node scripts/py.js tests/static/server_lifecycle_test.py && node scripts/py.js tests/static/policy_test.py && node scripts/py.js tests/profiler/profiler_test.py && node scripts/py.js tests/profiler/stop_and_module_test.py && node scripts/py.js tests/profiler/service_test.py && node scripts/py.js tests/profiler/service_environments_test.py && node tests/client/test_model.js && node tests/client/test_allocation_model.js && node tests/client/test_report.js && node tests/client/test_report_view.js && node tests/client/test_compare.js && node tests/client/test_summary.js && node tests/client/test_summary_writer.js && node tests/client/test_run_options.js && node tests/client/test_report_entry.js && node tests/client/test_editor_events.js && node tests/client/test_extension_lifecycle.js && node tests/client/test_policy.js && node tests/client/test_interpreter_roots.js && node tests/client/test_container.js && node tests/client/test_staging.js && node tests/client/test_pmg_writes.js",
+    "test:runtime": "npm run check:contracts && node scripts/py.js tests/profiler/profile_contract_test.py && node tests/client/test_contracts.js && node scripts/py.js tests/profiler/profiler_regression_test.py && node scripts/py.js tests/profiler/runtime_acceptance_test.py && node scripts/py.js tests/profiler/diagnostics_test.py && node scripts/py.js tests/profiler/allocation_backend_test.py && node scripts/py.js tests/static/server_lifecycle_test.py && node scripts/py.js tests/static/policy_test.py && node scripts/py.js tests/static/cli_test.py && node scripts/py.js tests/static/report_test.py && node scripts/py.js tests/profiler/profiler_test.py && node scripts/py.js tests/profiler/stop_and_module_test.py && node scripts/py.js tests/profiler/service_test.py && node scripts/py.js tests/profiler/service_environments_test.py && node tests/client/test_model.js && node tests/client/test_allocation_model.js && node tests/client/test_report.js && node tests/client/test_report_view.js && node tests/client/test_report_standalone.js && node tests/client/test_compare.js && node tests/client/test_summary.js && node tests/client/test_summary_writer.js && node tests/client/test_run_options.js && node tests/client/test_report_entry.js && node tests/client/test_editor_events.js && node tests/client/test_extension_lifecycle.js && node tests/client/test_policy.js && node tests/client/test_interpreter_roots.js && node tests/client/test_container.js && node tests/client/test_staging.js && node tests/client/test_pmg_writes.js",
     "bundle": "esbuild src/typescript/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --target=node18 --sourcemap"
   },
   "dependencies": {

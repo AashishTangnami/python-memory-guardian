@@ -226,7 +226,7 @@ for(const b of data.baselines||[]){const o=el('option',b.name+' · '+new Date(b.
 const cw=data.compareWith;if(cw&&!(data.baselines||[]).some(b=>b.name===cw.label)){const o=el('option',cw.label);o.value='#file';sel.append(o);}
 sel.value=cw?((data.baselines||[]).some(b=>b.name===cw.label)?cw.label:'#file'):'';
 if(data.compareError){body.append(el('p',data.compareError,'badge'));return;}
-const cmp=data.comparison;if(!cmp){body.append(el('p',(data.baselines||[]).length?'Choose a baseline to compare this run with.':'No baselines yet. Save this run as a baseline, then change your code and profile again.','muted'));return;}
+const cmp=data.comparison;if(!cmp){body.append(el('p',data.baselines==null?'Choose "Other profile file…" to compare this run with the profile of an earlier run.':(data.baselines||[]).length?'Choose a baseline to compare this run with.':'No baselines yet. Save this run as a baseline, then change your code and profile again.','muted'));return;}
 const head=el('div',null,'cmpHead'),bm=cmp.baseline.meta,bc=el('div',null,'card');
 bc.append(el('div','Baseline','muted'),el('strong',bm?bm.name:cw.label),el('p',[bm?'saved '+new Date(bm.saved_at).toLocaleString():'',bm&&bm.git_commit?'commit '+bm.git_commit.slice(0,10)+(bm.git_dirty?' with uncommitted changes':''):'','Python '+cmp.baseline.python,cmp.baseline.mode+' mode',cmp.baseline.wall.toFixed(2)+' s'].filter(Boolean).join(' · '),'muted'));
 const cc=el('div',null,'card');cc.append(el('div','This run','muted'),el('strong',shortPath(cmp.current.script)),el('p',['Python '+cmp.current.python,cmp.current.mode+' mode',cmp.current.wall.toFixed(2)+' s'].join(' · '),'muted'));

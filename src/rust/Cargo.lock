@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "guardian-server"
-version = "1.9.3"
+version = "1.12.0"
 dependencies = [
  "serde_json",
  "tokio",

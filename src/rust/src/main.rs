@@ -1,8 +1,8 @@
 //! Python Memory Guardian - Rust language server (tower-lsp + tree-sitter).
 //!
-//! Mirrors src/python/rules/ rule-for-rule, module for module. Message text comes from the shared
-//! src/python/messages.json (embedded at compile time), and interpreter facts come
-//! from src/python/probe.py, run by the VS Code client against the user's
+//! Mirrors src/python/memory_guardian/rules/ rule-for-rule, module for module. Message text comes
+//! from the shared src/python/memory_guardian/messages.json (embedded at compile time), and
+//! interpreter facts come from probe.py in that folder, run by the VS Code client against the user's
 //! configured interpreter and passed in initializationOptions.profile.
 mod analyze;
 mod index;

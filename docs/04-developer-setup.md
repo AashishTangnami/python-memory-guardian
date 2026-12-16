@@ -107,8 +107,8 @@ After editing TypeScript, run **Developer: Reload Window** in the development wi
 | Part | How |
 |---|---|
 | **TypeScript client** (`src/typescript/`) | add a local extension-host launch configuration to use breakpoints; none is included |
-| **Python language server** (`src/python/guardian_server.py`, `src/python/rules/`) | add a local attach configuration; none is included |
-| **Rules without VS Code** | [`rules.analyze`](../src/python/rules/analyze.py#L28) returns a list of [`rules.Diagnostic`](../src/python/rules/model.py#L56) records or `None` for invalid or overly deep input. Direct callers can read `d.code`, `d.severity`, `d.range` and `d.data`. Run `python3 -I -S -c "import sys; sys.path.insert(0,'src/python'); import rules; [print(d.range.start.line+1, d.message[:80]) for d in rules.analyze(open('tests/fixtures/static/native_patterns.py').read())]"` |
+| **Python language server** (`src/python/memory_guardian/lsp.py`, started by the launcher `src/python/guardian_server.py`; `src/python/memory_guardian/rules/`) | add a local attach configuration; none is included |
+| **Rules without VS Code** | [`rules.analyze`](../src/python/memory_guardian/rules/analyze.py#L28) returns a list of [`rules.Diagnostic`](../src/python/memory_guardian/rules/model.py#L56) records or `None` for invalid or overly deep input. Direct callers can read `d.code`, `d.severity`, `d.range` and `d.data`. Run `python3 -I -S -c "import sys; sys.path.insert(0,'src/python'); from memory_guardian import rules; [print(d.range.start.line+1, d.message[:80]) for d in rules.analyze(open('tests/fixtures/static/native_patterns.py').read())]"` |
 | **Profiler** (`src/python/pmg_profile.py`) | run it directly: `python3 src/python/pmg_profile.py --memory precise --out .pmg/profile.json tests/fixtures/profiler/workload.py` |
 | **Rust server** | set `"pythonMemoryGuardian.backend": "rust"` in the development window. To step through it, attach a native debugger (CodeLLDB or gdb) to the running `guardian-server` process |
 | **LSP messages** | set `"pythonMemoryGuardian.trace.server": "verbose"` and read the *Python Memory Guardian* output channel |
@@ -125,9 +125,11 @@ npm test            # compile, parity, then all runtime tests
 | `node scripts/py.js tests/profiler/profile_contract_test.py` | Python writer version, CLI and service memory modes, report fields, service metadata, interrupted runs, source hashes and retention thresholds. [Replays completed measurements](../tests/profiler/profile_contract_test.py#L50) after the files disappear and collectors change. |
 | `node tests/client/test_contracts.js` | Profile parsing, source freshness, retention decisions and summary evidence from the same fixtures. Run `npm run compile` first |
 | `npm run test:parity` | the Python and Rust servers produce **identical** diagnostics over real LSP, on every rule fixture × 4 interpreter profiles, with explicit `# expect:` markers. It then runs the source shape checks (`shape_checks`): every rule fixture again with a pair of parentheses around each expression, where both servers must find what the plain file gave, and short texts with carriage-return line ends, a byte order mark, a null character and expressions of up to 5,000 chained parts, where a server that cannot analyse a document must still answer for the next one. Then it runs the [project policy](08-project-policy.md) checks (`policy_checks`) on each server and compares the two: the levels, rejected suppressions and messages that `policy_cases.py` states in its `# next:` comments, which policy file applies to a document, and the exact text of the message for an invalid policy. This npm command builds Rust first; a build failure stops the comparison. `python tests/static/parity_test.py --policy-only python` (or `rust`) runs only the policy checks on one server |
-| `node scripts/py.js tests/static/policy_test.py` | the Python side of the project policy without a server: every problem string of `policy_invalid.policy.json` in order, the suppression-comment parser, levels, declared rules and name lists through `analyze`, selection by folder, that the editor schema lists exactly the rule codes and groups and that its starter snippet loads without a problem, and `pmg_check.py` (exit status 0, 1 and 2, text and JSON output, the result line, the current folder as the default path, nearest policy file, `--policy`, `--fail-on`, a file that is nested too deeply, and equivalent output from the [standalone files](08-project-policy.md) under `python -S`). An [isolated import test](../tests/static/policy_test.py#L240) checks that the rules and CLI leave `sys.path` alone and load no server dependencies. |
-| `node scripts/py.js tests/static/server_lifecycle_test.py` | Exercises the [Python LSP adapter](../src/python/guardian_server.py#L67) with a simulated workspace. Checks UTF-16 ranges, related information, evidence, document versions, invalid and clean source, close events, probe fallback and release versions. |
-| `node scripts/py.js tests/profiler/stop_and_module_test.py` | a profiled HTTP server under load, stopped with Ctrl+C or SIGTERM with and without the memory guard, still writes line data (exit 130, or 143 for SIGTERM without the guard); `-m` runs a module and a package as `python -m` does. The [launcher check](../tests/profiler/stop_and_module_test.py#L145) covers traceback depth, optional imports and the target exit code. The signal tests are skipped on Windows. |
+| `node scripts/py.js tests/static/policy_test.py` | the Python side of the project policy without a server: every problem string of `policy_invalid.policy.json` in order, the suppression-comment parser, levels, declared rules and name lists through `analyze`, selection by folder, that the editor schema lists exactly the rule codes and groups and that its starter snippet loads without a problem, and `pmg_check.py` (exit status 0, 1 and 2, text and JSON output, the result line, the current folder as the default path, nearest policy file, `--policy`, `--fail-on`, a file that is nested too deeply, and equivalent output from the [standalone files](08-project-policy.md) under `python -S`). An [isolated import test](../tests/static/policy_test.py#L247) checks that the rules and CLI leave `sys.path` alone and load no server dependencies. |
+| `node scripts/py.js tests/static/cli_test.py` | the `pmg` command of the [Python package](05-build-and-release.md#the-python-package), run from the checkout as `python -m memory_guardian`: version, usage, `check` against `pmg_check.py`, the concise lines and the `short` text of every rule, `explain`, `profile` with its arguments, exit status and recorded command, `service-path`, `lsp` without its packages, and the import path that a profiled program sees. It does not build or install the wheel. |
+| `node scripts/py.js tests/static/report_test.py` | `pmg report` and the summary that ends `pmg profile`: every line of the summary of a known profile, absent values, notes, source text only for an unchanged file, the contract fixtures, the HTML page as text (profile, freshness, baseline, nonce, escaping, no network address), the command and its exit status, and real runs with and without the guard |
+| `node scripts/py.js tests/static/server_lifecycle_test.py` | Exercises the [Python LSP adapter](../src/python/memory_guardian/lsp.py#L69) with a simulated workspace. Checks UTF-16 ranges, related information, evidence, document versions, invalid and clean source, close events, probe fallback, release versions and the check that runs before an upload to PyPI (`scripts/ci/publish_check.py`). |
+| `node scripts/py.js tests/profiler/stop_and_module_test.py` | a profiled HTTP server under load, stopped with Ctrl+C or SIGTERM with and without the memory guard, still writes line data (exit 130, or 143 for SIGTERM without the guard); `-m` runs a module and a package as `python -m` does. The [launcher check](../tests/profiler/stop_and_module_test.py#L172) covers traceback depth, optional imports and the target exit code. The signal tests are skipped on Windows. When a signal test fails while its program still runs, [`stop_with_its_program`](../tests/profiler/stop_and_module_test.py#L74) kills the profiler and the program: under the memory guard the program is in a session of its own, and a program left alive keeps the pipes of the test open. |
 | `node scripts/py.js tests/profiler/service_test.py` | service mode: a threaded HTTP server started with only the `PMG_PROFILE*` variables and `PYTHONPATH` writes one profile per request of its pipeline function, samples only the calling thread, counts a concurrent call, profiles a call that raises, async functions and static methods, and still runs a `sitecustomize` it hides |
 | `node scripts/py.js tests/profiler/service_environments_test.py` | service mode in standard-library stand-ins: an asyncio server shaped like uvicorn with FastAPI (sync work in `async def`, an async entry, thread-pool work), a reloader child process, a function host that replaces or extends `PYTHONPATH` and the `site-packages` remedy (it creates a `venv` without pip), the editor's parser and path mapping on the profile (needs node and `npm run compile`; skipped otherwise), and `;` root separators |
 | `node scripts/py.js tests/profiler/profiler_regression_test.py` | Checks [capture order and failure cleanup](../tests/profiler/profiler_regression_test.py#L38), attribution, snapshot budgets, bookkeeping, timeline stacks, source hashes and single-function tracing. |
@@ -135,6 +137,7 @@ npm test            # compile, parity, then all runtime tests
 | `node tests/client/test_model.js` | editor-side logic: staleness, hot/cold rules, labels, messages, validation. Uses the profiles written by the profiler tests, so run it after them. Transient-memory label assertions use explicit peak values because sampling can miss short-lived buffers; measured retention checks still use the actual profile |
 | `node tests/client/test_report.js`, `test_compare.js`, `test_summary.js` | pure report controls and message contents, display limits, run comparison and the run summary against its schema |
 | `node tests/client/test_summary_writer.js` | Runs the [summary writer](../src/typescript/summary/writer.ts#L22) in plain Node with a simulated clock and temporary files. Checks run selection, schema validation and serialized output for the shared fixtures. |
+| `node tests/client/test_report_standalone.js` | the report page of the pip package: `report_page.html` is the build of the current sources (run `npm run build:report` after a change in `src/typescript/report`, `compare` or `profile`, and commit the file), the answers of [its host](../src/typescript/report/standalone.ts#L43) on a stand-in page, and the two scripts of the built page in a context without Node globals |
 | `node tests/client/test_report_view.js` | [report adapter](../src/typescript/report/view.ts#L18) with a simulated VS Code panel and temporary files. Tests navigation, rejected controls, baseline changes, error recovery and reuse of the comparison by the summary. |
 | `node tests/client/test_editor_events.js`, `test_extension_lifecycle.js`, `test_report_entry.js` | editor events, lifecycle and the JSON-tab entry with a simulated VS Code. Checks [summary inputs](../src/typescript/profiling/summaryInputs.ts#L19), the 500 ms delay and cancellation across profile changes. |
 | `node tests/client/test_run_options.js` | argument parsing, cursor scope and [local and container command construction](../src/typescript/profiling/launch.ts#L36) in plain Node, including flags, path mappings, working directories and literal target arguments |
@@ -143,6 +146,7 @@ npm test            # compile, parity, then all runtime tests
 | `node tests/client/test_container.js` | container path mapping and a [run through the production launcher](../tests/client/test_container.js#L92). The test checks the arguments Python recorded and maps the resulting profile back to host paths. It uses a path alias by default or Docker with `PMG_CONTAINER_TEST=docker`. |
 | `node tests/client/test_staging.js` | writes into `.pmg/`: stale profiler files removed, user files kept, symbolic links, hard links and pipes at a helper's path replaced and never followed or read (the pipe case runs in a child process with a timeout, so a regression fails instead of hanging), a linked `.pmg` refused, `writeFileAtomic` replacing a link at its target |
 | `node tests/client/test_pmg_writes.js` | checks safe writes to `.pmg`, summary deletion with a linked folder, warning recovery, argument prompts and cancellation. Captures the local and container [profiler tasks](../src/typescript/profiling/runner.ts#L81) with a simulated VS Code API. The container test stages files without running Docker. |
+| `npm run test:wheel` (or `python tests/packaging/wheel_test.py [--with-lsp] [path/to/wheel]` after `npm run build:python`) | the wheel of the [Python package](05-build-and-release.md#the-python-package): exactly the package files and no dependency in the archive; then, installed with `pip --no-index` in a new virtual environment of the interpreter that runs the test, `pmg check`, `pmg profile` and service mode against the same commands from the checkout. `--with-lsp` installs the `lsp` extra from the package index and runs an LSP session. It needs uv to build, and no other set-up. Not part of `npm test`; CI runs it after the VSIX check |
 | `python tests/packaging/package_test.py path/to/extension.vsix` | a packaged VSIX: runtime files, development-file exclusions, and real LSP diagnostics from the extracted server. Not part of `npm test`; see [release steps](05-build-and-release.md#release-steps) |
 | `npm run test:acceptance` | compile, fresh Rust build and parity, then saved-artifact acceptance checks and overhead measurements. The runner verifies the reused Rust build is current. Exit 1 means failed cases; exit 2 means incomplete coverage. Add `--gate regression` to the runner to exit 0 when only documented coverage limits or an unrequested overhead run keep criteria from passing (CI uses this) |
 | `npm run test:guard` | independent growth/fixed and GIL/descendant-pressure witnesses, memory-budget enforcement, [simulated Linux child limits](../tests/guard/memory_guard_test.py#L30) and report validation. Unsupported OS cases exit 2 and remain incomplete; OS RSS observations require process visibility. On Windows three cases need POSIX process groups or job objects and are always skipped, so `memory_guard_test.py` exits 2 there; the platform workflow accepts exit code 2 for this step on Windows only, and a failed case (exit 1) still fails the job |
@@ -170,10 +174,10 @@ A failing check in `profiler_test.py` stops the later JavaScript tests, because 
 
 The Python and Rust servers must produce the same diagnostic code, range, severity, message, and related information.
 
-1. Add or edit its wording in `src/python/messages.json`. Use a `sized` variant (with `{placeholders}` from `probe.py`) and a `neutral` variant.
-2. Implement the detection in `src/python/rules/` (Python `ast`), usually in `visitor.py`. Use [`Visitor.add`](../src/python/rules/visitor.py#L87) or return [Finding](../src/python/rules/model.py#L18) objects from a separate pass. Keep protocol imports in `guardian_server.py`.
+1. Add or edit its wording in `src/python/memory_guardian/messages.json`. Use a `sized` variant (with `{placeholders}` from `probe.py`) and a `neutral` variant, and write a `short` text: one line without a full stop, the pattern and then the usual fix after a semicolon, with only the placeholders of the finding that `neutral` uses. The check command prints it by default; `cli_test.py` fails for a rule without one.
+2. Implement the detection in `src/python/memory_guardian/rules/` (Python `ast`), usually in `visitor.py`. Use [`Visitor.add`](../src/python/memory_guardian/rules/visitor.py#L87) or return [Finding](../src/python/memory_guardian/rules/model.py#L18) objects from a separate pass. Keep protocol imports in `memory_guardian/lsp.py`.
 3. Mirror it in the module of the same name in `src/rust/src/` (tree-sitter). To check node shapes, install the optional development tools (see [Install and build](#install-and-build)) and print the parse tree; don't guess them. Read a child with `field` or `call_args` and a parent with `outer` (all in `syntax.rs`), not with `child_by_field_name` or `Node::parent`: tree-sitter keeps a node for every pair of redundant parentheses, `ast` has none, and these helpers step over it. The parity test runs each fixture again with every expression in parentheses and fails on a rule that misses one.
-4. Add the code to `RULE_TRAITS` in `src/python/rules/tables.py` and `src/rust/src/tables.rs` with its evidence strength and fix safety (see the [rules reference](06-rules.md#evidence-strength-and-fix-safety)); `static_regression_test.py` fails if a code is missing or the two tables differ.
+4. Add the code to `RULE_TRAITS` in `src/python/memory_guardian/rules/tables.py` and `src/rust/src/tables.rs` with its evidence strength and fix safety (see the [rules reference](06-rules.md#evidence-strength-and-fix-safety)); `static_regression_test.py` fails if a code is missing or the two tables differ.
 5. Add positive **and** negative cases to a fixture in `tests/fixtures/static/`, marked with `# expect: <code>`.
 6. Run `npm run build:rust && PMG_REQUIRE_RUST=1 npm run test:parity`. Both servers must produce the same output.
 7. Add the code, and its group if it is new, to the `rules` properties in `schemas/memory-guardian-policy.schema.json`, so that the editor offers it in a [project policy](08-project-policy.md) file. The servers accept the new code in a policy without this step, because they read the codes from `messages.json`; `policy_test.py` fails if the schema's list and the codes differ.
@@ -183,10 +187,10 @@ The [rules reference](06-rules.md) lists the current codes. Runtime profiling li
 
 ## Change the project policy format
 
-The [project policy](08-project-policy.md) is loaded twice: by `src/python/rules/policy.py` and by `src/rust/src/policy.rs`. Both must accept the same files, report the same problems in the same order with the same text, and apply the same result. A change to the format needs all of these:
+The [project policy](08-project-policy.md) is loaded twice: by `src/python/memory_guardian/rules/policy.py` and by `src/rust/src/policy.rs`. Both must accept the same files, report the same problems in the same order with the same text, and apply the same result. A change to the format needs all of these:
 
 1. Both loaders (`load`), and where the value is used: `analyze` for levels and suppression, the visitors' call hook for name lists and declared rules.
-2. Text that a finding shows goes in the `_policy` entry of `src/python/messages.json`, not in either server. Problem strings are written in both loaders; the parity test compares them.
+2. Text that a finding shows goes in the `_policy` entry of `src/python/memory_guardian/messages.json`, not in either server. Problem strings are written in both loaders; the parity test compares them.
 3. `schemas/memory-guardian-policy.schema.json`, which gives completion and checks in the editor. Its top level rejects unknown keys, as the loaders do.
 4. The fixtures in `tests/fixtures/static/`: `policy_cases.py` with `policy_cases.policy.json` (a `# next: code level` comment states what the following line reports), and `policy_invalid.policy.json` with the expected problems in `policy_invalid.problems.json`.
 5. `docs/08-project-policy.md`.
@@ -213,6 +217,7 @@ Two differences between the JSON parsers are closed on the Python side: `_strict
 │   ├── contracts.js               Strict schema validation for development and tests
 │   ├── generate-contracts.js      Generate or verify the Python and TypeScript constants
 │   ├── check-format.js            Layout check for `npm run format:check`
+│   ├── build-report.js            Build the report page of the pip package (npm run build:report)
 │   └── install-local.js           Package and install a local build (macOS, Linux)
 ├── src/
 │   ├── typescript/                VS Code extension client
@@ -222,36 +227,45 @@ Two differences between the JSON parsers are closed on the Python side: `_strict
 │   │   ├── container/             Host/container path mapping, staging into .pmg/
 │   │   ├── profile/               Profile types, validation, index, metrics, labels (no vscode)
 │   │   ├── profiling/             Editor workflow, launch options, annotations, diagnostics, baselines, summary inputs
-│   │   ├── report/                VS Code panel, baseline file cache and page. Pure data and control logic in report/model/
+│   │   ├── report/                VS Code panel, baseline file cache and page. Pure data and control logic in report/model/.
+│   │   │                          standalone.ts: the host of the page outside the editor (pmg report)
 │   │   ├── compare/               Run comparison (no vscode)
 │   │   └── summary/               Pure summary builder and Node writer for .pmg/summary.json (no vscode)
 │   ├── python/
-│   │   ├── guardian_server.py     Python language server and conversion of diagnostics to LSP
-│   │   ├── rules/                 CPython AST rules and shared diagnostic records in model.py
-│   │   ├── messages.json          Messages shared by both servers
-│   │   ├── probe.py               Interpreter probe (standalone)
+│   │   ├── memory_guardian/       The static analysis and the pmg command, one package with relative imports
+│   │   │   ├── __init__.py        __version__: the version of the Python side
+│   │   │   ├── cli.py, __main__.py   The pmg command of the pip package: check, explain, profile, report, lsp, service-path
+│   │   │   ├── report.py          pmg report: a profile as a terminal summary or as the HTML report
+│   │   │   ├── report_page.html   That report, built from src/typescript/report by scripts/build-report.js and committed
+│   │   │   ├── lsp.py             Python language server and conversion of diagnostics to LSP
+│   │   │   ├── check.py           Static check from a terminal, under the project policy
+│   │   │   ├── rules/             CPython AST rules and shared diagnostic records in model.py
+│   │   │   ├── messages.json      Messages shared by both servers
+│   │   │   └── probe.py           Interpreter probe (also run alone, as a script)
+│   │   ├── guardian_server.py     Launcher of lsp.py for the editor: loads _vendor.py first
+│   │   ├── pmg_check.py           Launcher of check.py: the documented CLI path
 │   │   ├── pmg_profile.py         Profiler entry point: the documented CLI path
-│   │   ├── pmg_check.py           Static check from a terminal, under the project policy
 │   │   ├── pmg_diagnostics.py     Public helper that users import
 │   │   ├── pmg_profiler/          Profiler core, CLI capture adapters and optional Memray integration
-│   │   └── _vendor.py             Loads bundled server dependencies
+│   │   └── _vendor.py             Puts the bundled server dependencies (libs/) first on sys.path
 │   └── rust/                      Rust language server (Cargo.toml; src/main.rs starts it)
 ├── tests/
 │   ├── client/                    Node tests of the TypeScript client
 │   ├── static/                    Rule regression, parity and server lifecycle tests
 │   ├── profiler/                  Profiler, diagnostics and allocation tests; out/ is generated
 │   ├── guard/                     Memory guard tests
-│   ├── packaging/                 VSIX content test
+│   ├── packaging/                 VSIX content test; test of the built wheel in a new environment
 │   ├── acceptance/                Acceptance suite and overhead measurement
 │   └── fixtures/                  Rule fixtures and profiler, acceptance and static workloads
 ├── schemas/                        JSON schema of the project policy file, for the editor
 ├── package.json                    Extension manifest and npm scripts
+├── pyproject.toml                  The pip package (project, extras, pmg script, wheel contents) and Ruff settings
 └── requirements.txt                Version-pinned runtime dependencies, bundled for users
 ```
 
 The [Git ignore rules](../.gitignore) cover local builds (`out/`, `dist/`, `bin/`, `src/rust/target/`, `*.vsix`), vendored packages (`src/python/libs/`), and run output (`.pmg/`, `tests/profiler/out/`, `.validation/`). Keep custom profiles under `.pmg/` so their JSON files stay out of Git. Commit the generated contract files in `src/typescript/contracts.ts` and `src/python/pmg_profiler/_contract.py` with the corresponding schemas and test fixtures.
 
-Python rules and Rust modules share file names, so a rule change has an obvious counterpart. Load required helpers before target code can change `sys.path`. Keep `exec` directly in [`runner.run`](../src/python/pmg_profiler/runner.py#L78). Extra launcher frames change the meaning of `--frames`. Add verified inputs to [`Measurements`](../src/python/pmg_profiler/measurements.py#L74) when the report needs new evidence. Keep collector access and source reads out of `build_report`. The tuned loops in `pmg_profiler/sampler.py` and `memory.py` must not gain a call per sample; compare `tests/acceptance/measure_overhead.py` results before and after a change there.
+Python rules and Rust modules share file names, so a rule change has an obvious counterpart. Load required helpers before target code can change `sys.path`. Keep `exec` directly in [`runner.run`](../src/python/pmg_profiler/runner.py#L80). Extra launcher frames change the meaning of `--frames`. Add verified inputs to [`Measurements`](../src/python/pmg_profiler/measurements.py#L74) when the report needs new evidence. Keep collector access and source reads out of `build_report`. The tuned loops in `pmg_profiler/sampler.py` and `memory.py` must not gain a call per sample; compare `tests/acceptance/measure_overhead.py` results before and after a change there.
 
 Holder assertions use rooted reference paths, such as `global svc.history`, in editor messages, summaries and container profile round trips. The class name alone does not identify the retained owner.
 
@@ -273,13 +287,22 @@ workload. Without Memray, the runtime suite skips the capture tests and acceptan
 records incomplete coverage. `test_allocation_model.js` checks the consumer contract.
 
 `.github/workflows/validate.yml` runs on pushes to `main`, on every pull request and by hand
-(one run per PR push; a newer push cancels the older run). The runtime job sets `PMG_PYTHON=python`, so `scripts/py.js` uses the setup-python interpreter. It defines runtime/package checks on Python
-3.9 and 3.13 across Linux, macOS and Windows, plus a free-threaded 3.13t job on
-Linux that blocks like the others. The Linux 3.9 job is pinned to `ubuntu-24.04`, because
+(one run per PR push; a newer push cancels the older run). A runtime job stops after 45 minutes, so a test that never ends cannot hold a runner for hours. The runtime job sets `PMG_PYTHON=python`, so `scripts/py.js` uses the setup-python interpreter. It defines runtime/package checks on Python
+3.9 and 3.13 on Linux only (the VSIX, then the wheel of the pip package with `wheel_test.py`). The Linux 3.9 job is pinned to `ubuntu-24.04`, because
 setup-python has no 3.9 build for newer `ubuntu-latest` images. Every job runs the suites of
 `npm test` as separate steps, so one failure does not hide the result of later suites.
+
+Five runtime jobs are switched off in the workflow, as comment lines in its matrix: Windows 3.9 and
+3.13, macOS Intel 3.9, macOS ARM 3.13 and free-threaded 3.13t on Linux. In run 11 (`f045fe9`) the
+first four failed or did not end, and the cause on Windows and on macOS Intel is not known. So no
+workflow checks macOS, Windows or a free-threaded build. The steps of the job that apply only to
+Windows or to the free-threaded build are still there. The text below about the free-threaded job
+describes what the tests do on such a build, which you can run locally with the `runtime-py313t` image.
+
 On the free-threaded job, checks of sampled time print `SKIP` (the profiler samples no time per
-line on free-threaded builds); on such fixtures `test_model.js` and
+line on free-threaded builds); `stop_and_module_test.py`, `service_test.py` and
+`service_environments_test.py` leave out their checks of sampled lines there (`SAMPLED`) and check
+that each profile states `stack_sampling.active: false`; on such fixtures `test_model.js` and
 `test_summary.js` check only that the profiles parse, the summaries match the
 schema and both explain the missing time. Memray is not installed (no 3.13t
 wheel). Two limits differ on free-threaded builds, measured on 3.13.3t:
@@ -303,6 +326,8 @@ partial only because of a documented limit do not. It then runs
 assume a serial, isolated host; the numbers are saved with the evidence. The
 full gate (`npm run test:acceptance`) still requires every criterion and budget. Local validation does not establish matrix success.
 
+`.github/workflows/publish-python.yml` is not a test workflow: it uploads the pip package, to PyPI on a pushed tag `v<version>` and to TestPyPI when started by hand. See [Publish to PyPI](05-build-and-release.md#publish-to-pypi).
+
 ### Run the Linux CI jobs in Docker
 
 The root `docker-compose.yml` and `Dockerfile` are a local testing tool for the Linux jobs of `validate.yml`, with one Docker image per CI environment. Each image holds the toolchains and the pinned npm and pip dependencies; a container from it runs one job on your current code:
@@ -318,7 +343,7 @@ docker compose run --rm --build runtime-py39    # also runtime-py313, runtime-py
 | `runtime-py313t` | `pmg-ci:runtime-py3.13t` | 3.13t (CPython source build with `--disable-gil`, as setup-python; no memray wheel) | `runtime.sh` |
 | `acceptance` | `pmg-ci:acceptance` | 3.13 (official image) | `acceptance.sh` |
 
-- The job scripts in `scripts/ci/` hold the steps. `runtime.sh` runs lint, compile, parity, each command of the `test:runtime` and `test:guard` npm scripts as its own step (read from `package.json`, so the list is kept in one place), then the package check. `acceptance.sh` runs the `--gate regression` acceptance suite, then the overhead measurement, which does not block. `lib.sh` runs every step even after a failure, prints a pass/FAIL list at the end, and exits 1 if a required step failed.
+- The job scripts in `scripts/ci/` hold the steps. `runtime.sh` runs lint, compile, parity, each command of the `test:runtime` and `test:guard` npm scripts as its own step (read from `package.json`, so the list is kept in one place), then the VSIX check, and the build and the test of the pip package (`wheel_test.py --with-lsp`, which needs the package index). `acceptance.sh` runs the `--gate regression` acceptance suite, then the overhead measurement, which does not block. `lib.sh` runs every step even after a failure, prints a pass/FAIL list at the end, and exits 1 if a required step failed.
 - The `Dockerfile` builds from the repository root, and `/.dockerignore` sends only the dependency manifests. `.vscodeignore` is an allow-list, so neither file is in the VSIX, and `package_test.py` fails on any file outside that list. Editing code never rebuilds an image; changing `package-lock.json` or a `requirements*.txt` does. Node is the latest release of major 22, as `setup-node` with `node-version: '22'` (`vsce` needs 22.12 or later).
 - `scripts/ci/entrypoint.sh` lays a clean tree from the read-only checkout over the installed dependencies: tracked and new files with your uncommitted edits, but nothing git ignores. Like a CI checkout, the tree has no `tests/profiler/out/` or Rust build, so failures that local build output hides also show here (for example `workload.py` writing into the ignored `tests/profiler/out/`).
 - Evidence (`guardian.vsix`, `tests/profiler/out/`, acceptance reports) is copied to `.validation/ci/<service>/`.

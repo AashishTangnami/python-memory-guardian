@@ -482,6 +482,10 @@ class ProfileRegressions(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 p = profiler.Profiler(tmp, .01, 'precise')
             m = p.memory
+            # This test is about the estimate, not the snapshot budget. A free-threaded build starts with
+            # a far higher cost per byte (MemoryTracker), which keeps the first snapshot of 40 MB of
+            # bookkeeping out of the budget, so every build gets the starting rate of a GIL build here.
+            m.snap_rate = 8e-9
             readings = iter([(40 * MB, 40 * MB), (after[0], after[0]), (after[0], after[0])])
             books = iter([40 * MB, after[1], after[1]])
             with patch.object(tracemalloc, 'get_traced_memory', side_effect=lambda: next(readings)), \

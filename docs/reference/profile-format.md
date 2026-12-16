@@ -9,7 +9,7 @@ Use the [profile JSON Schema](../pmg-profile.schema.json) with a JSON Schema 202
 `memory_guard` optionally records the external supervisor's initial host/container
 availability, budget, reserve, root/group RSS peaks, final pressure observation,
 process identities, exit code and stop reason. On Linux, `hard_limit` is `RLIMIT_AS`
-only after the child acknowledges the applied limit. The [child](../../src/python/pmg_profiler/guard.py#L361)
+only after the child acknowledges the applied limit. The [child](../../src/python/pmg_profiler/guard.py#L362)
 skips the limit if its address space already exceeds half the proposed limit.
 Raw artifacts have unverified integrity. See
 [memory guard](../memory-guard.md) for policy, platform limits and exit codes.

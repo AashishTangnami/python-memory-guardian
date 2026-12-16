@@ -18,11 +18,14 @@
 # The editor schema for .memory-guardian.json (contributes.jsonValidation).
 !schemas/memory-guardian-policy.schema.json
 
-# Python: the language server (guardian_server.py, rules/, messages.json, _vendor.py and the bundled
-# packages in libs/), the interpreter probe, the profiler, the diagnostic helper and the check command.
+# Python: the launchers of the language server and of the check command (guardian_server.py,
+# pmg_check.py), _vendor.py with the bundled packages in libs/, the profiler and the diagnostic helper.
 !src/python/*.py
-!src/python/messages.json
-!src/python/rules/*.py
+# The static-analysis package that the two launchers import: the server (lsp.py), the check command
+# (check.py), the interpreter probe, the message texts and the rules.
+!src/python/memory_guardian/*.py
+!src/python/memory_guardian/messages.json
+!src/python/memory_guardian/rules/*.py
 !src/python/pmg_profiler/*.py
 # The startup hook of service profiling (PYTHONPATH=<this folder>).
 !src/python/pmg_service/*.py

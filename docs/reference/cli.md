@@ -2,6 +2,8 @@
 
 This page is about the profiler. The command that checks files against the static rules, `pmg_check.py`, is in the [project policy guide](../08-project-policy.md#check-from-the-command-line).
 
+With the [Python package](../05-build-and-release.md#the-python-package) installed, `pmg profile` is `python src/python/pmg_profile.py`: put the same options and the same script or `-m module` after it. It starts that file on the interpreter of the environment where `pmg` is installed, so every statement on this page holds for it, and the `run.command` of the profile names the file, not `pmg`.
+
 The editor command **Profile Current File** runs `src/python/pmg_profile.py`. You can also run this script from a terminal (keep it beside its `pmg_profiler` folder), for example on a server or in a script. Default modes use the Python standard library; optional allocator capture needs Memray. You do not have to install the extension.
 
 ```
@@ -75,7 +77,7 @@ A service, such as a web API that runs a pipeline for each request, does not sto
 
 | Variable | Required | Value |
 |---|---|---|
-| `PYTHONPATH` | yes | the folder `src/python/pmg_service` (it holds the startup hook, `sitecustomize.py`); add it in front of any existing value |
+| `PYTHONPATH` | yes | the folder `src/python/pmg_service` (it holds the startup hook, `sitecustomize.py`); add it in front of any existing value. With the Python package installed, `pmg service-path` prints this folder |
 | `PMG_PROFILE` | yes | `1`. Without it the hook does nothing, so one stray variable cannot switch profiling on |
 | `PMG_PROFILE_OUT` | yes | the folder for the profiles. Each call writes `<folder>/<service>/<process id>-<call number>.json` |
 | `PMG_PROFILE_ENTRY` | yes | the function whose calls become profiles, as `module:function`, for example `integration_framework.executors.shared.core:run_pipeline_steps`. `module:Class.method` works too, and an `async def` function |
@@ -98,7 +100,7 @@ What a profile of one call contains:
 - No memory guard: a budget stop would end the service. Use fast mode for a service under load, and precise mode for one call at a time.
 - The line where your code calls the function can get a sample of the profiler's own start and stop.
 
-Open a profile with **Python Memory Guardian: Open Saved Report** in the editor. In container mode the editor maps the container paths in it to your files.
+Open a profile with **Python Memory Guardian: Open Saved Report** in the editor, or name it to `pmg report`. In container mode the editor maps the container paths in it to your files; `pmg report` does not.
 
 ## When the profile is written
 
@@ -130,6 +132,80 @@ The profiler writes the profile to a temporary file first, then renames it. Thus
 
 The profile format is in [profile-format.md](profile-format.md).
 
+## See the result without the editor: `pmg report`
+
+With the [Python package](../05-build-and-release.md#the-python-package) installed, `pmg profile` ends with a summary of the run on standard error, after the line above. Your program's own output is not changed. This is a run of a small script in fast mode:
+
+```
+Python Memory Guardian: app.py
+  1.35 s (CPU 754 ms), 26 samples, Python 3.13.0, memory mode fast
+  Process memory (RSS): 25.6 MB at the start, 219.3 MB at the peak, 174.2 MB at the end
+
+  Time by function of your code (with the library calls that its lines make)
+    main      app.py:23  548 ms  42%
+    parse     app.py:7   497 ms  38%
+    remember  app.py:12  184 ms  14%
+    slow_sum  app.py:16   76 ms   6%
+
+  Time by line
+    app.py:28  548 ms  42%  time.sleep(0.05)
+    app.py:9   264 ms  20%  return json.loads(json.dumps(rows))
+    app.py:8   232 ms  18%  rows = [{"id": i, "name": "row %d" % i, "tags": ["a", "b"]} for i in ...
+    app.py:13  184 ms  14%  CACHE.append([r["name"] * 4 for r in rows])
+    app.py:19   76 ms   6%  total += len(r["name"]) ** 2
+
+  Largest objects reachable from the module globals of your code
+    global CACHE[0]  9.7 MB (estimated)  list, 120000 items
+    global CACHE[1]  9.7 MB (estimated)  list, 120000 items
+    global CACHE[2]  9.7 MB (estimated)  list, 120000 items
+
+  Notes
+    Memory per line was not measured: add --memory precise (slower) to see which lines hold memory.
+
+  The full report (memory over time, call stacks, memory diagnosis, comparison): pmg report --open
+```
+
+With `--memory precise` the summary also has the memory that each line held:
+
+```
+  Memory by line: held at the snapshot where your code held the most, and at the end of the run
+                  peak      end
+    app.py:9   92.8 MB        0  return json.loads(json.dumps(rows))
+    app.py:13  51.4 MB  61.7 MB  CACHE.append([r["name"] * 4 for r in rows])
+    app.py:8   41.6 MB    14 KB  rows = [{"id": i, "name": "row %d" % i, "tags": ["a", "b"]} for ...
+```
+
+`pmg report` reads a profile again, at any later time:
+
+```
+pmg report [PROFILE] [--top N]
+pmg report --html [-o FILE] [--compare BASELINE] [PROFILE]
+pmg report --open [-o FILE] [--compare BASELINE] [PROFILE]
+```
+
+| Argument | Function |
+|---|---|
+| `PROFILE` | The profile to read. The default is `.pmg/profile.json` |
+| none of `--html` and `--open` | Print the summary on standard output |
+| `--top N` | Rows in each table of the summary. The default is 5 |
+| `--html` | Write the full report as one HTML file: `report.html` beside the profile, or the file of `-o`. Its path goes to standard error |
+| `--open` | Write that file and open it in the default browser |
+| `--compare BASELINE` | With `--html` or `--open`: put the profile of an earlier run into the page. Its Compare tab then shows what changed |
+
+The HTML file is the [report of the extension](../02-using-the-extension.md): the same Overview, Memory diagnosis, Stack Explorer and Compare tabs, computed by the same code from the same profile. The differences:
+
+- The file holds the profile and loads nothing from a network. You can keep it, attach it to a CI job or send it to another person. It shows what the profile holds, which includes the paths of your files and the names of your functions.
+- A click on a location of your code shows its `path:line` at the foot of the page, and copies it where the browser allows that. A browser cannot open your editor.
+- A location is a link only when the file was still the profiled text at the time the page was written. A page made on another machine, or from a [container](#in-a-container) profile on the host, has locations as text only, and the summary has no source text.
+- The Compare tab has no saved baselines. Use `--compare`, or **Other profile file…** in the page.
+- The page uses the light or the dark colours of the browser.
+
+The summary shows a number only when the profile holds it: a run that the memory guard stopped has no time tables, and a run in fast mode has no memory by line. Time by function is the sum of the function's own lines. A line's time includes the library calls that the line makes, so these numbers differ from **Self time** in the Stack Explorer, which counts library functions separately.
+
+Set `PMG_SUMMARY=0` to end `pmg profile` without the summary. `python src/python/pmg_profile.py`, the form that the editor runs, never prints it.
+
+`pmg report` exits with status 2 when the file is missing, is not JSON, or is not a profile of format version 2 or 3.
+
 ## Examples
 
 Measure time and process memory:
@@ -156,7 +232,7 @@ Connect more library memory to your lines (slower):
 python src/python/pmg_profile.py --memory precise --frames 6 app.py
 ```
 
-To show the result in VS Code, open the profile file and click the graph icon in the editor title bar. You can also run **Python Memory Guardian: Open Saved Profile Report**.
+To show the result without the editor, use [`pmg report`](#see-the-result-without-the-editor-pmg-report). To show it in VS Code, open the profile file and click the graph icon in the editor title bar. You can also run **Python Memory Guardian: Open Saved Profile Report**.
 
 ## In a container
 

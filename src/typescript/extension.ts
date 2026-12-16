@@ -3,13 +3,14 @@
  *
  * VS Code's extension host only executes JavaScript, so this is the entry
  * point. Analysis runs in an external language server (Python:
- * src/python/guardian_server.py, or Rust: bin/guardian-server[.exe]).
+ * src/python/guardian_server.py, the launcher of the memory_guardian package, or
+ * Rust: bin/guardian-server[.exe]).
  *
  * Runtime profiling (profiling/controller.ts) adds measured time/memory per line on top
  * of the static findings, using src/python/pmg_profile.py.
  *
  * Version awareness: before starting either server, the client runs
- * src/python/probe.py with the configured interpreter. The probe MEASURES object
+ * src/python/memory_guardian/probe.py with the configured interpreter. The probe MEASURES object
  * sizes, the GIL state and the allocator on that interpreter, and the result
  * is passed as initializationOptions.profile so diagnostics quote numbers for
  * the Python the user actually runs. If probing fails, messages fall back to

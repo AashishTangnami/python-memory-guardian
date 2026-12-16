@@ -26,7 +26,7 @@ A [project policy](08-project-policy.md) (`.memory-guardian.json`) can change th
 
 ## Rules
 
-The diagnostic code is the key in `src/python/messages.json`. Both language servers (Python and Rust) report the same codes with the same text.
+The diagnostic code is the key in `src/python/memory_guardian/messages.json`. Both language servers (Python and Rust) report the same codes with the same text. On the command line, `pmg check` prints a one-line summary of each finding with the code in brackets, and `pmg explain CODE` prints the whole text of that rule ([check from the command line](08-project-policy.md#run-it)).
 
 | Code | Severity | Fires on |
 |---|---|---|
@@ -85,7 +85,7 @@ Severity says how much the pattern costs if the finding is right. Two more value
 | syntactic | manual | `heap-inflation`, `pointer-chasing`, `memory-swell.unbounded-cache`, `memory-swell.unbounded-queue`, `memory-swell.fork-start-method`, `memory-swell.spark-to-pandas`, `memory-swell.to-dict-records`, `text-inflation.whole-object`, `cpu-bound.pandas-iterrows`, `cpu-bound.pandas-apply-rows`, `cpu-bound.polars-map-elements`, `cpu-bound.spark-python-udf` |
 | syntactic | maybe-incorrect | `text-inflation.whole-file`, `memory-swell.list-arg`, `memory-swell.list-copy`, `task-retention.asyncio-task`, `io-wait.http-no-timeout` |
 
-The table is `RULE_TRAITS` in `src/python/rules/tables.py`, mirrored in `src/rust/src/tables.rs`. A code that is missing from it reports `syntactic` and `manual`, the weaker claim in both fields.
+The table is `RULE_TRAITS` in `src/python/memory_guardian/rules/tables.py`, mirrored in `src/rust/src/tables.rs`. A code that is missing from it reports `syntactic` and `manual`, the weaker claim in both fields.
 
 ### What the newer rules report, and what they leave alone
 
@@ -165,7 +165,7 @@ The rule looks at what the target function does with the data it's given:
 
 ## Version awareness
 
-At startup the extension runs `src/python/probe.py` on your interpreter (inside the container in container mode). The probe **measures** object sizes, reads the runtime GIL state, and identifies the memory allocator. Messages quote those numbers; anything the probe can't determine falls back to wording without numbers. Nothing is hard-coded per Python version. To see what was detected, open **View → Output → Python Memory Guardian**:
+At startup the extension runs `src/python/memory_guardian/probe.py` on your interpreter (inside the container in container mode). The probe **measures** object sizes, reads the runtime GIL state, and identifies the memory allocator. Messages quote those numbers; anything the probe can't determine falls back to wording without numbers. Nothing is hard-coded per Python version. To see what was detected, open **View → Output → Python Memory Guardian**:
 
 ```
 Interpreter profile: {"py_version": "3.12.3", "gil_state": "enabled", "int_size": 28, ...}

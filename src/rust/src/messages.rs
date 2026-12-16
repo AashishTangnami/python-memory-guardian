@@ -1,10 +1,10 @@
-//! Message rendering from the shared src/python/messages.json (embedded at compile time).
+//! Message rendering from the shared src/python/memory_guardian/messages.json (embedded at compile time).
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use serde_json::Value;
 
-static MESSAGES_JSON: &str = include_str!("../../python/messages.json");
+static MESSAGES_JSON: &str = include_str!("../../python/memory_guardian/messages.json");
 static MESSAGES: OnceLock<Value> = OnceLock::new();
 
 pub(crate) type Facts = HashMap<String, String>;

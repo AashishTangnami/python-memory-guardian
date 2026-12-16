@@ -1,0 +1,16 @@
+# Hooks for https://pre-commit.com. In the .pre-commit-config.yaml of your repository:
+#   repos:
+#     - repo: https://github.com/AashishTangnami/python-memory-guardian
+#       rev: <a tag or a commit>
+#       hooks:
+#         - id: pmg-check
+# pre-commit installs this repository as the pip package (pyproject.toml) into its own environment and
+# runs `pmg check` on the changed Python files. Each file is checked under the nearest
+# .memory-guardian.json. The hook fails on a finding at the level `error`; give
+# `args: [--fail-on, warning]` for a lower level. See docs/08-project-policy.md.
+- id: pmg-check
+  name: Python Memory Guardian
+  description: Static checks for Python code that uses too much memory or time, under the project policy.
+  entry: pmg check
+  language: python
+  types: [python]

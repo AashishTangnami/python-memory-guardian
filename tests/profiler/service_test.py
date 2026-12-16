@@ -9,6 +9,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import threading
 import unittest
@@ -17,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[2]
 HOOK = ROOT / 'src' / 'python' / 'pmg_service'
 sys.path.insert(0, str(ROOT / 'src' / 'python'))
 from pmg_profiler import service  # noqa: E402
+
+# A free-threaded build samples no time per line: the profile says so in `stack_sampling`, and a call
+# profiled in fast mode has no line data. There, these tests check everything but the sampled lines.
+SAMPLED = not sysconfig.get_config_var('Py_GIL_DISABLED')
 
 # The shape of the integration framework: the server imports the pipeline function by name.
 CORE = '''
@@ -147,14 +152,19 @@ class InAService(unittest.TestCase):
             self.assertEqual({c['entry'] for c in calls}, {'framework.core:run_pipeline_steps'})
             core = str(folder / 'framework' / 'core.py')
             self.assertEqual(data[0]['script'], core)
-            self.assertIn(core, data[0]['files'], 'the pipeline lines are measured')
-            self.assertGreater(sum(e['time_s'] for e in data[0]['files'][core].values()), 0)
+            if SAMPLED:
+                self.assertIn(core, data[0]['files'], 'the pipeline lines are measured')
+                self.assertGreater(sum(e['time_s'] for e in data[0]['files'][core].values()), 0)
+            else:
+                self.assertEqual([d['stack_sampling']['active'] for d in data], [False] * 6,
+                                 'a free-threaded build says that it sampled no time')
             # Only the calling thread: the server's main thread, waiting in serve_forever (line 23), is not
             # sampled. The call site (line 10) can get a sample of the profiler's own start and stop.
             for profile in data[:3]:
                 self.assertLessEqual(set(profile['files'].get(str(folder / 'server.py'), {})), {'10'})
                 times = {path: sum(e['time_s'] for e in lines.values()) for path, lines in profile['files'].items()}
-                self.assertGreater(times[core], sum(times.values()) / 2, times)
+                if SAMPLED:
+                    self.assertGreater(times[core], sum(times.values()) / 2, times)
             self.assertEqual(data[0]['run']['roots'], [str(folder)])
             self.assertIn('[pmg] service profiling is on in process', err)
             self.assertIn('[pmg] profiling calls of framework.core:run_pipeline_steps', err)

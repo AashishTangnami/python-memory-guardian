@@ -62,3 +62,6 @@ class Diagnostic:
     message: str
     related_information: list[RelatedInformation] | None
     data: dict
+    # The finding in one line, for the check command: the scope and subject of `message`, then the
+    # rule's 'short' text in place of the whole advice. The servers publish `message` and never this.
+    summary: str = ""

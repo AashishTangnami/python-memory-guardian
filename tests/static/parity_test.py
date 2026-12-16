@@ -213,7 +213,7 @@ def policy_checks(names, facts):
         with open(os.path.join(FIXTURES, name), encoding="utf-8") as f:
             return f.read()
 
-    with open(os.path.join(ROOT, "src", "python", "messages.json"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "src", "python", "memory_guardian", "messages.json"), encoding="utf-8") as f:
         texts = json.load(f)["_policy"]
     rejected = {"needs-reason": texts["suppression-needs-reason"], "forbidden": texts["suppression-forbidden"]}
     cases = read("policy_cases.py")
@@ -356,7 +356,7 @@ def policy_checks(names, facts):
 
 if __name__ == "__main__":
     sys.path.insert(0, os.path.join(ROOT, "src", "python"))
-    import probe
+    from memory_guardian import probe
     measured = probe.probe()
     if "--policy-only" in sys.argv:  # development aid: the policy checks on one server, no comparison
         sys.exit(1 if policy_checks([sys.argv[sys.argv.index("--policy-only") + 1]], measured) else 0)

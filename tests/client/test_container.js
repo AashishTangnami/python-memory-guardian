@@ -9,7 +9,7 @@
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
 const { spawnSync } = require("child_process");
 const c = require("../../out/container/paths");
-const { stageHelper, stageProfiler } = require("../../out/container/staging");
+const { stageHelper, stageProfiler, PROBE } = require("../../out/container/staging");
 const { buildProfileLaunch } = require("../../out/profiling/launch");
 const m = { ...require("../../out/profile/parse"), ...require("../../out/profile/index"), ...require("../../out/profile/metrics"), ...require("../../out/profile/labels") };
 
@@ -70,7 +70,7 @@ const cfg = { execPrefix: docker
               mappings: c.resolveMappings([{ local: "${workspaceFolder}", container: alias }], host) };
 // stage helpers into <project>/.pmg with the extension's own code
 const extension = { asAbsolutePath: (p) => path.join(__dirname, "..", "..", p) };
-stageHelper(extension, host, "probe.py");
+stageHelper(extension, host, "probe.py", PROBE);
 const profiler = stageProfiler(extension, host);
 // Host rules as the extension applies them: on a Windows host local paths compare without case and come
 // back with backslashes. Forcing POSIX rules here returned D:/... for a host file that is D:\... there.
