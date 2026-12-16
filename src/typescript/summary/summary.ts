@@ -5,14 +5,15 @@
  * No `vscode` import, so it is unit-testable with plain Node. Schema: docs/pmg-summary.schema.json.
  */
 import { Comparison } from '../compare/compare';
+import { SUMMARY_FORMAT } from '../contracts';
 import { normPath } from '../profile/index';
 import { runNotes } from '../profile/labels';
 import { allocatorRetention, allocatorRetentionAdvice, hasExitSnapshot, heat, isGrowingRetention, processResidualMb } from '../profile/metrics';
 import { FuncEntry, LineEntry, Profile, Thresholds } from '../profile/types';
-import { diagnose } from '../report/model/diagnosis';
+import { diagnose, LARGE_PEAK_SHARE } from '../report/model/diagnosis';
 import { phases } from '../report/model/phases';
 
-export const SUMMARY_FORMAT = 'pmg-summary/1';
+export { SUMMARY_FORMAT };
 /** Comparison measures under the same names the rest of the summary uses. */
 const COMPARE_FIELDS: Record<string, string> = { alloc: 'allocated_mb', held: 'held_at_peak_mb', exit: 'held_at_exit_mb',
   native: 'native_estimate_mb', rss: 'rss_growth_mb' };
@@ -137,13 +138,15 @@ function memoryStacks(p: Profile, rel: (f: string) => string) {
   };
 }
 
-function nextSteps(p: Profile, s: { stale: string[]; growing: { file: string; line: number }[]; hotStatic: { file: string; line: number; code: string }[];
+function nextSteps(p: Profile, s: { stale: string[]; growing: { file: string; line: number }[];
+  peakLines: { file: string; line: number; mb: number; share: number }[]; hotStatic: { file: string; line: number; code: string }[];
   comparison: SummaryInputs['comparison']; fewSamples: boolean }): string[] {
   const out: string[] = [];
   if (s.stale.length) out.push(`Re-run profiling: ${s.stale.join(', ')} changed since this profile, so its line numbers may not match the current source.`);
   if (p.memory_mode === 'off') out.push('Re-run in fast or precise mode to measure memory; this run measured time only.');
   if (p.memory_mode === 'fast') out.push('To see which Python allocations are still held, by whom, and whether retained bytes keep growing, re-run in precise mode. Fast mode measures process memory only.');
   for (const g of s.growing.slice(0, 3)) out.push(`Verify suspected growing retention at ${g.file}:${g.line} with a fixed workload after warm-up, then a longer one: a leak keeps growing instead of reaching a plateau.`);
+  for (const l of s.peakLines.slice(0, 3)) out.push(`Reduce the peak at ${l.file}:${l.line}: it held ${l.mb.toFixed(1)} MB (${Math.round(l.share * 100)}% of the traced peak) before releasing it. If it builds a whole dataset at once, process the data in chunks or stream it, then profile again and compare.`);
   for (const h of s.hotStatic.slice(0, 3)) out.push(`Static warning ${h.code} at ${h.file}:${h.line} is on a measured hot line; fix it first and re-profile.`);
   // Truncation alone is not actionable: at the default depth almost every stack is cut. Memory that never reached
   // your code is.
@@ -180,9 +183,12 @@ export function buildSummary(inp: SummaryInputs) {
     ...memoryFields(e, p), ...(isGrowingRetention(e, p) ? { suspected_leak: true, held_at_exit_mb: e.end_mb ?? null } : {}),
     ...(e.line_events != null ? { line_events: e.line_events } : {}) }));
 
-  const retention = diagnose(p).slice(0, 20).map(d => ({ file: rel(d.file), line: d.line, scope: d.scope, status: d.status,
+  const diagnoses = diagnose(p);
+  const peakLines = diagnoses.filter(d => d.status === 'released' && (d.peakShare ?? 0) >= LARGE_PEAK_SHARE)
+    .map(d => ({ file: rel(d.file), line: d.line, mb: d.peakMb, share: d.peakShare ?? 0 }));
+  const retention = diagnoses.slice(0, 20).map(d => ({ file: rel(d.file), line: d.line, scope: d.scope, status: d.status,
     held_at_exit_mb: hasExitSnapshot(p) ? r3(d.endMb) : null, held_at_last_snapshot_mb: r3(d.endMb),
-    snapshot_at_exit: hasExitSnapshot(p), largest_snapshot_mb: r3(d.peakMb), evidence: d.evidence, holders: d.holders,
+    snapshot_at_exit: hasExitSnapshot(p), largest_snapshot_mb: r3(d.peakMb), share_of_traced_peak: d.peakShare == null ? null : r3(d.peakShare), evidence: d.evidence, holders: d.holders,
     recommendations: d.recommendations, category: 'retention', severity: d.status === 'growing' ? 'warning' : 'information',
     confidence: d.status === 'growing' ? 'medium' : 'high', evidence_status: 'measured',
     source: { file: rel(d.file), line: d.line, function: d.scope }, workload, reproduction }));
@@ -281,7 +287,7 @@ export function buildSummary(inp: SummaryInputs) {
       findings },
     source: { method: 'SHA-1 of each file\'s text (CRLF normalized to LF) when profiled, compared with the current text. Line numbers are only valid for "fresh" files.', files },
     comparison,
-    next_steps: nextSteps(p, { stale, growing: retention.filter(r => r.status === 'growing'),
+    next_steps: nextSteps(p, { stale, growing: retention.filter(r => r.status === 'growing'), peakLines,
       hotStatic: findings.filter(f => f.measured === 'hot'), comparison: inp.comparison,
       fewSamples: functions.some(f => f.time_s > 0 && f.samples > 0 && f.samples < 10) }),
   };

@@ -30,12 +30,11 @@ import sys
 import threading
 import time
 
+from ._contract import MEMORY_MODES as MODES
 from .common import write_json_atomic
 from .session import Profiler
 from .sources import SourceFiles
 from .common import UserFiles
-
-MODES = ("fast", "precise", "off")
 
 
 class ServiceConfig:

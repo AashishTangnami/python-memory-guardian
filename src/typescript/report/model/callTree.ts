@@ -7,7 +7,8 @@ export interface FrameOrigin { kind: FrameKind; label: string; detail: string; }
 /** A box in the Stack Explorer: one frame, or (grouped view) a run of frames from the same origin. */
 export interface ReportFrame extends StackFrame { origin: FrameOrigin; group?: { count: number; names: string[] }; }
 /** all: every frame; grouped: merge runs of non-user frames with one origin; mine: user frames only. */
-export type FrameView = 'all' | 'grouped' | 'mine';
+export const FRAME_VIEWS = ['all', 'grouped', 'mine'] as const;
+export type FrameView = typeof FRAME_VIEWS[number];
 
 // Frozen modules are compiled into the interpreter, so their "file" is a placeholder like
 // <frozen importlib._bootstrap_external>. Name the job they do instead.
@@ -46,10 +47,11 @@ export function frameOrigin(f: StackFrame): FrameOrigin {
   return { kind: 'library', label: `${base} (outside your project)`, detail: '' };
 }
 
-export type CallMetric = 'elapsed' | 'python' | 'native' | 'system' | 'unsplit' | 'mem_peak' | 'mem_exit' | 'mem_alloc';
+export const CALL_METRICS = ['elapsed', 'python', 'native', 'system', 'unsplit', 'mem_peak', 'mem_exit', 'mem_alloc'] as const;
+export type CallMetric = typeof CALL_METRICS[number];
 /** Measures in bytes. mem_exit is a legacy selector for the last observed snapshot. */
 export const isMemoryMetric = (metric: CallMetric) => metric === 'mem_peak' || metric === 'mem_exit' || metric === 'mem_alloc';
-/** Whether a profile can show a measure: memory-stack tables, or allocation recorded on time stacks. */
+/** Time measures are always selectable. Retained bytes require memory stacks. */
 export function hasMetric(profile: Profile, metric: CallMetric): boolean {
   if (metric === 'mem_peak' || metric === 'mem_exit') return !!profile.memory_stacks;
   if (metric === 'mem_alloc') return false; // Legacy alloc_bytes was sampled process growth, not an allocation trace.
@@ -57,9 +59,9 @@ export function hasMetric(profile: Profile, metric: CallMetric): boolean {
 }
 
 /**
- * The stacks a measure weighs: time samples (optionally one thread), allocation on time samples, or a
- * memory-stack table (bytes, no thread). focus: a functionKey; only stacks passing through it are kept, so a
- * helper shared by several callers can be seen under one of them.
+ * Time samples can be filtered by thread. Memory stacks carry retained bytes without a thread.
+ * A focus key keeps only stacks through that function, so a helper shared by several callers
+ * can be seen under one of them.
  */
 function stackSource(profile: Profile, metric: CallMetric, thread: string, focus = ''): { frames: StackFrame[]; samples: { frames: number[]; weight: number }[] } {
   let out: { frames: StackFrame[]; samples: { frames: number[]; weight: number }[] };
@@ -233,7 +235,9 @@ export function topFunctions(profile: Profile, metric: CallMetric, thread = '', 
       let row = rows.get(key);
       if (!row) {
         const f = frames[ids[i]];
-        row = { key, name: shownName(f), file: f.file, line: f.first_line, user: f.user, origin: frameOrigin(f),
+        // A row is a whole function: your code names its first line, where Where opens it, not one sampled line.
+        row = { key, name: shownName(f), file: f.file, line: f.first_line, user: f.user,
+          origin: frameOrigin(f.user ? { ...f, line: f.first_line } : f),
           self: 0, total: 0, callers: 0, memoryMb: functionMemory(profile, f), nativeMb: functionNative(profile, f) };
         rows.set(key, row);
         callers.set(key, new Set());

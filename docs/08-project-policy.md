@@ -167,7 +167,7 @@ The editor shows findings for the files that are open. `pmg_check.py` runs the s
 
 ### Get the command
 
-The command is the file `src/python/pmg_check.py` with the files beside it (`probe.py`, `_vendor.py`, `messages.json` and the `rules` folder). It needs Python 3.9 or later and no package. Get it in one of two ways:
+Keep `src/python/pmg_check.py` beside `probe.py`, `messages.json` and the `rules` folder. The checker runs on Python 3.9 or later with the standard library. You can get these files in either of two ways.
 
 - Clone or download [the repository](https://github.com/AashishTangnami/python-memory-guardian). Nothing has to be built or installed.
 - Use the copy in the installed extension: the `src/python` folder inside the extension's folder.

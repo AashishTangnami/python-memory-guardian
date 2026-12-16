@@ -13,6 +13,7 @@ import tracemalloc
 from typing import Literal
 
 from .common import UserFiles, own_memory_paths
+from .measurements import MemoryMeasurements
 from .system import free_threaded_build
 from .timeline import Timeline
 
@@ -360,3 +361,19 @@ class MemoryTracker:
         book = self.book_max
         native = rss_max - self.peak_traced - book - (rss0 or 0)
         return native if native > 2 * book + self.snap_rss_max else None
+
+    def measurements(self, rss_kind, rss_max, rss0, function_at) -> MemoryMeasurements:
+        """Resolve traceback names and whole-run evidence while the tracker is available."""
+        whole_run = not self.scoped and self.memory_tracing_lost_s is None
+        residual = (self.native_estimate(rss_max, rss0)
+                    if whole_run and self.mode == 'precise' and rss_kind == 'current' else None)
+        snapshots = tuple((t, held.copy(), other) for t, held, other in self.snapshots)
+        peak_index = max(range(len(snapshots)), key=lambda i: sum(snapshots[i][1].values()), default=None)
+        return MemoryMeasurements(
+            snapshots=snapshots, peak_index=peak_index, leaks=self.leaks() if whole_run else {},
+            residual=residual, book_max=self.book_max, peak_traced=self.peak_traced,
+            snap_rss_max=self.snap_rss_max, snap_cost=self.snap_cost,
+            peak_snapshots=self.peak_snapshots, peak_snap_cost=self.peak_snap_cost,
+            memory_tracing_lost_s=self.memory_tracing_lost_s, traced_s=self.traced_s,
+            stacks=self.memory_stacks(function_at),
+        )

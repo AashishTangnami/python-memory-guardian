@@ -1,0 +1,408 @@
+{
+  "source": "\ufeff'café 🌱'\r\n",
+  "profiles": {
+    "legacy": {
+      "schema": 2,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": true,
+      "wall_s": 5,
+      "memory_mode": "precise",
+      "files": {
+        "/project/job.py": {
+          "1": {
+            "time_s": 0.5, "share": 1, "python_s": 0.5, "native_s": 0, "system_s": 0,
+            "samples": 50, "rss_growth_mb": 0, "rss_release_mb": 0,
+            "peak_mb": 2, "end_mb": 2, "leak_runs": 3
+          }
+        }
+      }
+    },
+    "precise": {
+      "schema": 3,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": true,
+      "wall_s": 5,
+      "cpu_s": 0,
+      "interval_s": 0.01,
+      "samples": 0,
+      "memory_mode": "precise",
+      "stack_sampling": {"active": true, "reason": null},
+      "monitoring": {"requested": "off", "active": false, "reason": null, "dropped_line_events": 0},
+      "run": {
+        "argv": [],
+        "started_at": "2026-01-01T00:00:00Z",
+        "platform": "linux",
+        "command": ["python", "job.py"],
+        "cwd": "/project",
+        "roots": ["/project"]
+      },
+      "process_id": 42,
+      "memory_attribution": "process-observation",
+      "memory_snapshot_at_exit": true,
+      "memory_observations": [],
+      "gc": {
+        "supported": true,
+        "events": [],
+        "dropped_events": 0,
+        "total_collections": 0,
+        "total_pause_s": 0.0,
+        "collected": 0,
+        "uncollectable": 0
+      },
+      "diagnostics": null,
+      "sleep_overhead_s": 0.0,
+      "rss_kind": null,
+      "per_thread_cpu": false,
+      "snapshot_cost_s": 0.0,
+      "snapshots": 2,
+      "peak_snapshots": 0,
+      "peak_snapshot_cost_s": 0.0,
+      "unattributed_peak_mb": 0.0,
+      "frames": 4,
+      "memory_tracing_lost_s": null,
+      "sampler_error": null,
+      "trace_function": null,
+      "peak_traced_mb": 100.0,
+      "snapshot_kept_mb": 0.0,
+      "rss_start_mb": null,
+      "rss_end_mb": null,
+      "rss_peak_mb": null,
+      "native_untraced_mb": null,
+      "native_memory": {
+        "status": "unavailable",
+        "reason": "no native allocator interception; RSS residual is not native allocation evidence",
+        "rss_residual_mb": null
+      },
+      "timeline": [],
+      "timeline_stacks": [],
+      "tracemalloc_peak_mb": 4.0,
+      "file_hashes": {"/project/job.py": "d3883e0bd33fd1db37b4ae6c2a15622605bc939a"},
+      "files": {
+        "/project/job.py": {
+          "1": {
+            "time_s": 0.0,
+            "share": 0.0,
+            "python_s": 0.0,
+            "native_s": 0.0,
+            "system_s": 0.0,
+            "cpu_unsplit_s": 0.0,
+            "samples": 0,
+            "rss_growth_mb": 0.0,
+            "rss_release_mb": 0.0,
+            "peak_mb": 5.0,
+            "end_mb": 0.0,
+            "retention": {
+              "peak_mb": 5.0,
+              "snapshots": 2,
+              "rises": 0,
+              "releases": 1,
+              "growth_mb": -5.0,
+              "observed_s": 1,
+              "points": [[0, 5.0], [1, 0.0]]
+            }
+          }
+        }
+      },
+      "functions": {},
+      "memory_stacks": {"depth": 4, "frames": [], "peak": null, "exit": {"t": 1, "stacks": [], "total_bytes": 0, "other_bytes": 0}},
+      "largest_objects": null,
+      "stacks": {"frames": [], "samples": [], "dropped_s": 0.0, "depth_limited": false}
+    },
+    "fastCompleted": {
+      "schema": 3,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": true,
+      "wall_s": 5,
+      "memory_mode": "fast",
+      "files": {},
+      "memory_snapshot_at_exit": false,
+      "peak_traced_mb": null,
+      "tracemalloc_peak_mb": null,
+      "native_untraced_mb": null,
+      "rss_kind": "current",
+      "rss_peak_mb": 40,
+      "process_id": 42,
+      "memory_guard": {
+        "status": "completed",
+        "budget_bytes": 268435456,
+        "reserve_bytes": 536870912,
+        "stop_reason": null,
+        "scope": "process_group",
+        "supervisor_pid": 41,
+        "profiled_pid": 42,
+        "child_exit_code": 0,
+        "peak_root_rss_bytes": 40000000,
+        "peak_group_rss_bytes": 40000000,
+        "last_available_bytes": 805306368,
+        "last_group_rss_bytes": 40000000,
+        "poll_interval_s": 0.1,
+        "coverage": "partial",
+        "hard_limit": null,
+        "notes": [],
+        "initial_memory": {
+          "available_bytes": 1073741824,
+          "total_bytes": 4294967296,
+          "host_available_bytes": 1073741824,
+          "container_available_bytes": null,
+          "container_status": "not_applicable"
+        }
+      }
+    },
+    "timeOnlyService": {
+      "schema": 3,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": true,
+      "wall_s": 5,
+      "memory_mode": "off",
+      "files": {},
+      "memory_snapshot_at_exit": false,
+      "peak_traced_mb": null,
+      "tracemalloc_peak_mb": null,
+      "native_untraced_mb": null,
+      "rss_kind": null,
+      "rss_peak_mb": null,
+      "process_id": 42,
+      "run": {
+        "argv": [],
+        "platform": "linux",
+        "service": {
+          "name": "worker",
+          "entry": "job:work",
+          "call": 1,
+          "pid": 42,
+          "thread": "MainThread",
+          "outcome": "returned",
+          "skipped_concurrent_calls": 2,
+          "started_unix_s": 1767225600
+        }
+      }
+    },
+    "interrupted": {
+      "schema": 3,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": false,
+      "wall_s": 2,
+      "memory_mode": "precise",
+      "files": {},
+      "functions": {},
+      "file_hashes": {},
+      "run": {"argv": [], "command": ["python", "job.py"], "platform": "linux", "started_at": null, "cwd": "/project"},
+      "memory_attribution": "process-observation",
+      "memory_snapshot_at_exit": false,
+      "rss_kind": null,
+      "rss_peak_mb": null,
+      "peak_traced_mb": null,
+      "memory_stacks": null,
+      "native_untraced_mb": null,
+      "native_memory": {"status": "unavailable", "reason": "no completed allocator analysis", "rss_residual_mb": null},
+      "memory_observations": [],
+      "sampler_error": "interrupted; no completed execution profile is available",
+      "allocation_backend": {"backend": "memray", "available": false, "reason": "capture analysis did not complete"},
+      "process_id": 42,
+      "memory_guard": {
+        "status": "stopped",
+        "budget_bytes": 268435456,
+        "reserve_bytes": 536870912,
+        "stop_reason": "interrupted",
+        "scope": "process_group",
+        "supervisor_pid": 41,
+        "profiled_pid": 42,
+        "child_exit_code": 130,
+        "peak_root_rss_bytes": null,
+        "peak_group_rss_bytes": null,
+        "last_available_bytes": 805306368,
+        "last_group_rss_bytes": 0,
+        "poll_interval_s": 0.1,
+        "coverage": "partial",
+        "hard_limit": null,
+        "notes": [],
+        "initial_memory": {
+          "available_bytes": 1073741824,
+          "total_bytes": 4294967296,
+          "host_available_bytes": 1073741824,
+          "container_available_bytes": null,
+          "container_status": "not_applicable"
+        }
+      }
+    },
+    "scoped": {
+      "schema": 3,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": true,
+      "wall_s": 5,
+      "memory_mode": "precise",
+      "files": {
+        "/project/job.py": {
+          "1": {
+            "time_s": 0.0,
+            "share": 0.0,
+            "python_s": 0.0,
+            "native_s": 0.0,
+            "system_s": 0.0,
+            "cpu_unsplit_s": 0.0,
+            "samples": 0,
+            "rss_growth_mb": 0.0,
+            "rss_release_mb": 0.0,
+            "peak_mb": 3.0,
+            "end_mb": 3.0,
+            "retention": {
+              "peak_mb": 3.0,
+              "snapshots": 4,
+              "rises": 3,
+              "releases": 0,
+              "growth_mb": 3.0,
+              "observed_s": 3,
+              "points": [[0, 0.0], [1, 1.0], [2, 2.0], [3, 3.0]]
+            }
+          }
+        }
+      },
+      "trace_function": {"name": "work", "calls": 1, "traced_s": 3},
+      "memory_tracing_lost_s": null,
+      "memory_snapshot_at_exit": false,
+      "peak_traced_mb": 3.0,
+      "memory_stacks": {
+        "depth": 4,
+        "frames": [],
+        "peak": null,
+        "exit": {"t": 3, "stacks": [], "total_bytes": 3000000, "other_bytes": 3000000}
+      }
+    },
+    "lost": {
+      "schema": 3,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": true,
+      "wall_s": 5,
+      "memory_mode": "precise",
+      "files": {
+        "/project/job.py": {
+          "1": {
+            "time_s": 0.0,
+            "share": 0.0,
+            "python_s": 0.0,
+            "native_s": 0.0,
+            "system_s": 0.0,
+            "cpu_unsplit_s": 0.0,
+            "samples": 0,
+            "rss_growth_mb": 0.0,
+            "rss_release_mb": 0.0,
+            "peak_mb": 3.0,
+            "end_mb": 3.0,
+            "retention": {
+              "peak_mb": 3.0,
+              "snapshots": 4,
+              "rises": 3,
+              "releases": 0,
+              "growth_mb": 3.0,
+              "observed_s": 3,
+              "points": [[0, 0.0], [1, 1.0], [2, 2.0], [3, 3.0]]
+            }
+          }
+        }
+      },
+      "trace_function": null,
+      "memory_tracing_lost_s": 4,
+      "memory_snapshot_at_exit": false,
+      "peak_traced_mb": 3.0,
+      "memory_stacks": {
+        "depth": 4,
+        "frames": [],
+        "peak": null,
+        "exit": {"t": 3, "stacks": [], "total_bytes": 3000000, "other_bytes": 3000000}
+      }
+    },
+    "memray": {
+      "schema": 3,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": true,
+      "wall_s": 5,
+      "memory_mode": "fast",
+      "files": {},
+      "allocation_backend": {
+        "backend": "memray",
+        "available": true,
+        "domain_totals_additive": false,
+        "availability": {
+          "allocator_requests": "measured",
+          "python_allocator_requests": "measured",
+          "native_coverage": "partial",
+          "process_rss": "measured_snapshots"
+        },
+        "files": [
+          {
+            "process_id": 42,
+            "artifact": {
+              "path": "/project/capture.bin",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "bytes": 512,
+              "format": "memray_all_allocations"
+            },
+            "python_allocator_requests_traced": true,
+            "summary_complete": true,
+            "omitted_site_allocation_count": 0,
+            "omitted_site_requested_bytes": 0,
+            "sites": [
+              {
+                "process_id": 42, "thread_id": 1, "domain": "python_allocator", "scope": "target",
+                "requested_bytes": 128, "allocation_count": 1,
+                "outstanding_at_capture_end_bytes": 0, "outstanding_at_capture_end_blocks": 0,
+                "allocation_timestamp_ns": null,
+                "source": {"file": "/project/job.py", "line": 1, "function": "work", "role": "allocation_frame"},
+                "python_stack": [{"file": "/project/job.py", "line": 1, "function": "work"}],
+                "native_stack": null
+              }
+            ],
+            "memory_snapshots": [{"timestamp_ms": 1000, "rss_bytes": 40000000, "tracked_heap_bytes": 1024}]
+          }
+        ],
+        "errors": []
+      }
+    },
+    "memrayPartial": {
+      "schema": 3,
+      "script": "/project/job.py",
+      "python": "3.13.0",
+      "gil_split": true,
+      "wall_s": 5,
+      "memory_mode": "fast",
+      "files": {},
+      "allocation_backend": {
+        "backend": "memray",
+        "available": true,
+        "domain_totals_additive": false,
+        "availability": {
+          "allocator_requests": "measured",
+          "python_allocator_requests": "unavailable",
+          "native_coverage": "partial",
+          "process_rss": "unavailable"
+        },
+        "files": [
+          {
+            "process_id": 42,
+            "artifact": {
+              "path": "/project/capture.bin",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "bytes": 512,
+              "format": "memray_all_allocations"
+            },
+            "python_allocator_requests_traced": false,
+            "summary_complete": false,
+            "omitted_site_allocation_count": 1,
+            "omitted_site_requested_bytes": 128,
+            "sites": [],
+            "memory_snapshots": []
+          }
+        ],
+        "errors": []
+      }
+    }
+  }
+}

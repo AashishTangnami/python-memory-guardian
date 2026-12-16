@@ -24,12 +24,8 @@ assert.strictEqual(findVirtualEnvPython('C:\\ws\\proj\\src', 'C:\\ws', 'win32', 
   'C:\\ws\\proj\\.venv\\Scripts\\python.exe', 'Windows layout');
 console.log('PASS the profiler runs a file on the nearest virtual environment up to its workspace folder');
 
-// ---- --root for every workspace folder (runner.rootArgs; the module needs vscode, so it is loaded with a stub)
-const Module = require('module');
-const load = Module._load;
-Module._load = function (name, ...rest) { return name === 'vscode' ? {} : load.call(this, name, ...rest); };
-const { rootArgs } = require('../../out/profiling/runner');
-Module._load = load;
+// ---- --root for every workspace folder
+const { rootArgs } = require('../../out/profiling/launch');
 assert.deepStrictEqual(rootArgs(['/ws/app', '/ws2/framework'], p => p), ['--root', '/ws/app', '--root', '/ws2/framework']);
 const map = p => { if (p.startsWith('/ws/')) return '/app' + p.slice(3); throw new Error('no mapping covers ' + p); };
 assert.deepStrictEqual(rootArgs(['/ws/app', '/elsewhere/lib'], map), ['--root', '/app/app'],

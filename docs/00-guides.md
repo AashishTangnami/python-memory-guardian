@@ -14,7 +14,7 @@ Choose the guide for the task you are doing. Each topic has one home.
 | Run the profiler from a terminal, and its options and exit codes | [Profiler command line](reference/cli.md) |
 | Profile a running service or API, one profile per request | [Service mode](reference/cli.md#service-mode-one-profile-per-call), [in a container](03-container-setup.md#profile-a-service-that-runs-in-a-container) |
 | Limit profiling memory and understand budget stops | [Memory guard](memory-guard.md) |
-| Read `.pmg/profile.json` from a script | [Profile format](reference/profile-format.md) |
+| Read `.pmg/profile.json` from a script | [Profile format](reference/profile-format.md) and [profile schema](pmg-profile.schema.json) |
 | Understand how PMG works and how far to trust its numbers | [Technical description](07-technical-design.md) |
 | Find where a feature lives in the code (contributors) | [Feature map](feature-map.md) |
 | Read `.pmg/summary.json` from a script or agent | [Summary schema](pmg-summary.schema.json) |

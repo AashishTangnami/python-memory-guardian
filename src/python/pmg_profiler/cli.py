@@ -7,6 +7,8 @@ import os
 import sys
 from typing import Callable, NamedTuple
 
+from ._contract import ALLOCATION_BACKENDS, MEMORY_MODES, MONITORING_MODES
+
 
 class Options(NamedTuple):
     namespace: argparse.Namespace
@@ -22,13 +24,13 @@ def parse_args(argv=None) -> Options:
                     help="only files under this folder count as your code; repeat it for several folders "
                          "(default: the script's folder, or the current folder with -m)")
     ap.add_argument("--interval", type=float, default=0.01)
-    ap.add_argument("--memory", choices=("fast", "precise", "off"), default="fast")
-    ap.add_argument("--frames", type=int, default=2, help="precise mode traceback depth (cost grows with depth)")
-    ap.add_argument("--monitoring", choices=("off", "lines"), default="off",
+    ap.add_argument("--memory", choices=MEMORY_MODES, default="fast")
+    ap.add_argument("--frames", type=int, default=4, help="precise mode traceback depth (cost grows with depth)")
+    ap.add_argument("--monitoring", choices=MONITORING_MODES, default="off",
                     help="optional Python 3.12+ line-event coverage; timing still uses sampling")
     ap.add_argument('--diagnostics', action='store_true',
                     help='enable explicit pmg_diagnostics workload/access evidence and a JSONL trace')
-    ap.add_argument('--allocation-backend', choices=('sampled', 'memray'), default='sampled',
+    ap.add_argument('--allocation-backend', choices=ALLOCATION_BACKENDS, default='sampled',
                     help='optional allocator request capture; memray must be installed in the target interpreter')
     ap.add_argument('--allocation-detail', choices=('full', 'system'), default='full',
                     help='system omits individual Python allocator requests to reduce capture cost')

@@ -29,7 +29,7 @@ Use the Python that runs your program. The default [memory guard](../memory-guar
 | `--memory fast` | yes | Time and timestamped process RSS observations. No allocating-line attribution. |
 | `--memory precise` | | Time, live traced block bytes at peak and last snapshots, allocation tracebacks, recent retention candidates and bounded owner paths. Net growth and transient peaks remain process observations. High cost on allocation-heavy code. |
 | `--memory off` | | Time and GC callbacks. RSS and traced memory are unavailable. |
-| `--frames N` | `2` | The traceback depth that `tracemalloc` records in precise mode, from 1 to 64. A larger value connects more library memory to your lines, but it is slower. |
+| `--frames N` | `4` | The traceback depth that `tracemalloc` records in precise mode, from 1 to 64. A larger value connects more library memory to your lines, but it is slower. Before 1.9.3 the default was 2, which left most of the peak inside library code on JSON-heavy runs. |
 | `--monitoring lines` | `off` | Records which lines of your code ran, with `sys.monitoring`. Python 3.12 or later. The time values still come from samples. |
 | `--trace-function NAME` | | Precise mode only while functions with this name, or this qualified name (`Class.method`), run. All other code runs at full speed. It needs `--memory precise` and Python 3.12 or later. There is no leak detection and no native memory estimate in this mode. |
 | `--diagnostics` | off | Enable the cooperative [diagnostic API](../diagnostics.md), with saved `<out>.events.jsonl`. Workload checkpoints, cleanup, copy/structure and access annotations supply explicit evidence. Unannotated operations have no access coverage. |

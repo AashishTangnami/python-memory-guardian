@@ -74,6 +74,23 @@ class SourceFiles:
         except OSError:
             return None
 
+    def evidence(self, locations, callers):
+        """Verify each measured file once. Caller-only navigation needs a hash but no symbols."""
+        symbols, hashes = {}, {}
+        for path, _ in locations:
+            if path in symbols:
+                continue
+            source = self.unchanged(path)
+            symbols[path] = self.symbols(source) if source is not None else {}
+            if source is not None:
+                hashes[path] = self.text_hash(source)
+        for path in dict.fromkeys(callers):
+            if path not in symbols:
+                source = self.unchanged(path)
+                if source is not None:
+                    hashes[path] = self.text_hash(source)
+        return symbols, hashes
+
     @staticmethod
     def text_hash(source: bytes) -> str:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)

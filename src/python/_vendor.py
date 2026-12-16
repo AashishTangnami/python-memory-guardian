@@ -2,7 +2,7 @@
 Put the bundled packages (src/python/libs/, built from requirements.txt by
 `npm run vendor:python`) first on sys.path.
 
-Imported before any third-party import by guardian_server.py and rules/__init__.py, so the
+Imported before any third-party import by guardian_server.py, so the
 server finds its own pinned pygls/lsprotocol however it is launched: by the VS Code
 client, by the tests, or by hand. It deliberately goes *first*, ahead of anything in
 the interpreter's site-packages, so a different pygls installed by the user can never

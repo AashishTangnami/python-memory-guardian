@@ -39,6 +39,7 @@ function walk(directory) {
 }
 
 for (const root of roots) walk(root);
-for (const file of ['package.json', 'eslint.config.mjs', 'pyproject.toml', 'docs/pmg-summary.schema.json']) check(file);
+for (const file of ['package.json', 'eslint.config.mjs', 'pyproject.toml',
+  'docs/pmg-profile.schema.json', 'docs/pmg-summary.schema.json']) check(file);
 process.exitCode = failures ? 1 : 0;
 if (!failures) console.log('PASS source layout, final newlines, whitespace and JSON syntax');

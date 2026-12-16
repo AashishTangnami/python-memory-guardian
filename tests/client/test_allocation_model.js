@@ -2,6 +2,7 @@ const assert = require('assert');
 const fs = require('fs');
 const { validAllocationBackend } = require('../../out/profile/allocation');
 const { parseProfile } = require('../../out/profile/parse');
+const { assertProfile } = require('../../scripts/contracts');
 const p = JSON.parse(fs.readFileSync(require('path').join(__dirname, '../profiler/out/workload_fast.json')));
 const site = { process_id: 10, thread_id: 1, domain: 'system_allocator', scope: 'target', requested_bytes: 4096,
   allocation_count: 1, outstanding_at_capture_end_bytes: 0, outstanding_at_capture_end_blocks: 0,
@@ -11,6 +12,7 @@ const backend = { backend: 'memray', available: true, domain_totals_additive: fa
   availability: { allocation_timestamps: 'unavailable', native_coverage: 'partial' },
   files: [{ process_id: 10, artifact: { path: '/work/trace.bin', sha256: 'a'.repeat(64), bytes: 123, format: 'memray_all_allocations' }, sites: [site] }] };
 assert(validAllocationBackend(backend));
+assertProfile({ ...p, allocation_backend: backend });
 assert(parseProfile(JSON.stringify({ ...p, allocation_backend: backend })));
 for (const mutate of [b => b.domain_totals_additive = true, b => b.files[0].artifact.sha256 = 'bad',
   b => b.files[0].sites[0].allocation_timestamp_ns = 0, b => b.files[0].sites[0].requested_bytes = -1,
@@ -34,6 +36,7 @@ const finding = { id: 'conflict', category: 'concurrency_hazard', severity: 'war
     final_outcomes: [{ key: 'counter', expected: 2, observed: 1 }] } };
 const diagnostics = { schema: 1, instrumentation: 'cooperative', trace_path: '/work/events.jsonl',
   events, findings: [finding], dropped_events: 0, scan_limits: { max_nodes: 10, max_depth: 2 }, capabilities: {} };
+assertProfile({ ...p, diagnostics });
 assert(parseProfile(JSON.stringify({ ...p, diagnostics })));
 for (const mutate of [f => f.evidence.final_outcomes = [], f => f.evidence.native_data_race_confirmed = true,
   f => f.evidence.final_outcomes[0].observed = 2, f => f.evidence.event_ids = ['unknown'], f => f.confidence = '100%']) {

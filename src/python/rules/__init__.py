@@ -1,9 +1,9 @@
 """
 Python Memory Guardian - analysis rules (CPython `ast`).
 
-Mirrored rule-for-rule by src/rust/src/, module for module; both render their text
-from the shared messages.json using the facts that probe.py measured on the
-user's interpreter.
+The checker and language server share analyze() and its Diagnostic records.
+The Rust backend mirrors the rules in src/rust/src/. Both use messages.json
+and the interpreter facts from probe.py.
 
 Rule families (diagnostic `code` = messages.json key):
   heap-inflation          fetchall() (eager result materialization)
@@ -27,10 +27,9 @@ Rule families (diagnostic `code` = messages.json key):
 """
 from __future__ import annotations
 
-import _vendor  # noqa: F401  (must come first: puts src/python/libs on sys.path)
-
 from . import policy
 from .analyze import analyze
 from .messages import render
+from .model import Diagnostic, Severity, SourceRange
 
-__all__ = ["analyze", "policy", "render"]
+__all__ = ["analyze", "policy", "render", "Diagnostic", "Severity", "SourceRange"]

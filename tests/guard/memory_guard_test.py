@@ -8,11 +8,11 @@ import sysconfig
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src' / 'python'))
-from pmg_profiler.guard import choose_budget, linux_cgroup_available, system_memory
+from pmg_profiler.guard import apply_child_limit, choose_budget, linux_cgroup_available, system_memory
 
 PROFILER = ROOT / 'src' / 'python' / 'pmg_profile.py'
 FIXTURE = ROOT / 'tests' / 'fixtures' / 'acceptance' / 'guard_workload.py'
@@ -27,6 +27,21 @@ FIXED_FAMILY_PEAK = (192 if FREE_THREADED else 64) * MIB  # two corrected worker
 
 
 class BudgetPolicy(unittest.TestCase):
+    def test_linux_child_limit_respects_existing_mappings_and_hard_limit(self):
+        resource = Mock(RLIM_INFINITY=-1, RLIMIT_AS=9)
+        resource.getrlimit.return_value = (512 * MIB, 512 * MIB)
+        with patch.dict(sys.modules, resource=resource), patch.object(sys, 'platform', 'linux'), \
+                patch('pmg_profiler.guard.address_space_bytes') as mapped, \
+                patch('pmg_profiler.guard.write_json_atomic') as write:
+            mapped.return_value = 257 * MIB
+            apply_child_limit('child', 768 * MIB)
+            resource.setrlimit.assert_not_called()
+            write.assert_not_called()
+            mapped.return_value = 256 * MIB
+            apply_child_limit('child', 768 * MIB)
+            resource.setrlimit.assert_called_once_with(9, (512 * MIB, 512 * MIB))
+            write.assert_called_once_with('child.limit.json', {'hard_limit': 'RLIMIT_AS', 'bytes': 512 * MIB})
+
     def test_budget_uses_available_memory_and_reserve(self):
         small = {'available_bytes': 1024 * MIB}
         large = {'available_bytes': 4096 * MIB}

@@ -1,6 +1,8 @@
 /** Allocator requests are distinct from objects, live bytes and RSS. */
+import { ALLOCATION_BACKENDS } from '../contracts';
+
 export interface AllocationBackend {
-  backend: 'sampled' | 'memray'; available: boolean; reason?: string;
+  backend: typeof ALLOCATION_BACKENDS[number]; available: boolean; reason?: string;
   files?: AllocationCapture[]; availability?: Record<string, string>;
   domain_totals_additive?: false; notes?: string[];
 }
@@ -26,7 +28,7 @@ export function validAllocationBackend(value: unknown): value is AllocationBacke
   const frame = (v: any): boolean => obj(v) && typeof v.file === 'string' && typeof v.function === 'string'
     && (v.line === null || count(v.line));
   const a: any = value;
-  if (!obj(a) || !['sampled', 'memray'].includes(a.backend) || typeof a.available !== 'boolean') return false;
+  if (!obj(a) || !ALLOCATION_BACKENDS.includes(a.backend) || typeof a.available !== 'boolean') return false;
   if (!a.available) return typeof a.reason === 'string' || a.backend === 'memray' && Array.isArray(a.errors) && a.errors.length > 0;
   if (a.backend !== 'memray' || a.domain_totals_additive !== false || !obj(a.availability)
     || !Object.values(a.availability).every(v => typeof v === 'string') || !Array.isArray(a.files) || !a.files.length || a.files.length > 64) return false;

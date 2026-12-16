@@ -1,5 +1,6 @@
 const assert = require('assert');
 const { parseProfile } = require('../../out/profile/parse');
+const { assertProfile } = require('../../scripts/contracts');
 const { runNotes } = require('../../out/profile/labels');
 const { validMemoryGuard } = require('../../out/profile/memoryGuard');
 const { compareProfiles } = require('../../out/compare/compare');
@@ -17,6 +18,7 @@ const profile = { schema: 3, script: '/app/target.py', python: '3.13', gil_split
   wall_s: .2, memory_mode: 'precise', files: {}, functions: {}, file_hashes: {},
   memory_snapshot_at_exit: false, memory_stacks: null, peak_traced_mb: null, memory_guard: guard };
 assert(validMemoryGuard(guard));
+assertProfile(profile);
 assert(parseProfile(JSON.stringify(profile)));
 assert(runNotes(profile).some(n => n.includes('not a confirmed leak or OOM')));
 assert(compareProfiles(profile, profile, null, 'linux').warnings.some(n => n.includes('did not complete')));

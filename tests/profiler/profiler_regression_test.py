@@ -11,7 +11,7 @@ import threading
 import time
 import tracemalloc
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILER = ROOT / 'src' / 'python' / 'pmg_profile.py'
@@ -20,6 +20,7 @@ spec = importlib.util.spec_from_file_location('guardian_profiler', PROFILER)
 profiler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(profiler)
 from pmg_profiler import system, timeline as timeline_module  # noqa: E402
+from pmg_profiler.backends import Capture  # noqa: E402
 from pmg_profiler.sampler import LineStats  # noqa: E402
 from pmg_profiler.timeline import TIMELINE_CAP  # noqa: E402
 from pmg_profiler import retention as retention_module  # noqa: E402
@@ -32,6 +33,61 @@ from pmg_profiler.common import write_json_atomic  # noqa: E402
 # test_free_threaded_build_never_reads_other_threads_frames), so these checks have nothing to check.
 needs_stacks = unittest.skipIf(system.free_threaded_build(),
                                'free-threaded build: no sampled stacks or time per line')
+
+
+class CaptureLifecycle(unittest.TestCase):
+    def setUp(self):
+        self.parts = Mock()
+        self.profiler = self.parts.profiler
+        self.profiler.argv = ['--arg']
+        self.profiler.command = ['python', 'job.py', '--arg']
+        self.profiler.cwd = '/project'
+        self.profiler.report.return_value = {'native_memory': {'status': 'unavailable'}}
+        self.parts.allocations.report.return_value = {'backend': 'memray', 'available': True}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.prefix = os.path.join(folder.name, 'job.42')
+        self.capture = Capture(self.profiler, self.parts.allocations, self.parts.diagnostics, self.prefix)
+
+    def test_capture_order_and_evidence(self):
+        namespace = {'result': []}
+        self.capture.start('job.py')
+        self.capture.stop(namespace)
+        report = self.capture.report('job.py')
+        self.assertEqual([call[0] for call in self.parts.method_calls], [
+            'allocations.start', 'profiler.start', 'diagnostics.install',
+            'diagnostics.uninstall', 'profiler.stop', 'allocations.stop',
+            'profiler.report', 'allocations.report'])
+        self.parts.diagnostics.install.assert_called_once_with(
+            trace_path=self.prefix + '.events.jsonl',
+            workload={'script': 'job.py', 'argv': ['--arg'], 'command': self.profiler.command, 'cwd': '/project'})
+        self.assertIs(self.profiler.stop.call_args.args[0], namespace)
+        self.assertIs(self.profiler.diagnostics, self.parts.diagnostics.uninstall.return_value)
+        self.assertEqual(report['allocation_backend'], {'backend': 'memray', 'available': True})
+        self.assertEqual(report['native_memory']['status'], 'unavailable')
+
+    def test_install_failure_stops_only_owned_collectors(self):
+        self.parts.diagnostics.install.side_effect = RuntimeError('already active')
+        with self.assertRaisesRegex(RuntimeError, 'already active'):
+            self.capture.start('job.py')
+        self.parts.diagnostics.uninstall.assert_not_called()
+        self.profiler.stop.assert_called_once_with(None)
+        self.parts.allocations.stop.assert_called_once()
+
+    def test_allocator_stops_if_sampling_fails(self):
+        self.profiler.start.side_effect = RuntimeError('sampler unavailable')
+        with self.assertRaisesRegex(RuntimeError, 'sampler unavailable'):
+            self.capture.start('job.py')
+        self.parts.allocations.stop.assert_called_once()
+        self.parts.diagnostics.install.assert_not_called()
+
+    def test_diagnostics_error_still_closes_both_collectors(self):
+        self.capture.start('job.py')
+        self.parts.diagnostics.uninstall.side_effect = OSError('trace file unavailable')
+        with self.assertRaisesRegex(OSError, 'trace file unavailable'):
+            self.capture.stop({})
+        self.profiler.stop.assert_called_once_with({})
+        self.parts.allocations.stop.assert_called_once()
 
 
 class ProfileRegressions(unittest.TestCase):

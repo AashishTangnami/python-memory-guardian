@@ -163,9 +163,9 @@ class UvicornStyle(unittest.TestCase):
             # The entry is the sync pipeline; the awaited case below goes through run_async, which calls it.
             server, port = serve(folder, 'asgi.py', environment(folder))
             try:
-                expected = sum(i % 7 for i in range(2_000_000))
+                expected = sum(i % 7 for i in range(5_000_000))
                 for mode in ('sync-in-async', 'awaited', 'pool', 'pool'):
-                    self.assertEqual(post(port, mode=mode, rows=2_000_000), expected)
+                    self.assertEqual(post(port, mode=mode, rows=5_000_000), expected)
             finally:
                 err = stop(server)
             data = profiles(folder)

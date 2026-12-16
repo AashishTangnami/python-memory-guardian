@@ -237,6 +237,24 @@ class Levels(unittest.TestCase):
 
 
 class Analysis(unittest.TestCase):
+    def test_rules_and_checker_do_not_load_server_dependencies(self):
+        # Use the real checkout, where bundled packages may be present, in a fresh interpreter.
+        program = """
+import sys
+from dataclasses import asdict
+sys.path.insert(0, sys.argv[1])
+before = sys.path.copy()
+import rules
+import pmg_check
+diagnostic, = rules.analyze("rows = cur.fetchall()")
+assert isinstance(diagnostic, rules.Diagnostic)
+assert asdict(diagnostic)["range"]["start"] == {"line": 0, "character": 11}
+assert sys.path == before, sys.path
+unexpected = {"_vendor", "lsprotocol", "pygls", "guardian_server"} & sys.modules.keys()
+assert not unexpected, unexpected
+"""
+        subprocess.run([sys.executable, "-I", "-S", "-c", program, str(CHECK.parent)], check=True, timeout=30)
+
     def rows(self, source, loaded=None, uri="file:///t.py"):
         diagnostics = rules.analyze(source, uri, {}, loaded)
         return [(d.range.start.line, d.code, int(d.severity), d.data["level_source"], d.message) for d in diagnostics]
@@ -599,9 +617,11 @@ class CommandLine(unittest.TestCase):
         self.assertTrue(err[1].startswith("null.py: not analysed (") and "null" in err[1], err)
 
     def test_it_runs_from_a_copy_without_the_bundled_packages(self):
-        """A checkout or a CI job has no src/python/libs. The output must be the same without it."""
+        """The documented standalone files must produce the same output as a full checkout."""
         copy = self.root / "copy"
-        shutil.copytree(ROOT / "src" / "python", copy, ignore=shutil.ignore_patterns("libs", "__pycache__"))
+        shutil.copytree(CHECK.parent / "rules", copy / "rules", ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("pmg_check.py", "probe.py", "messages.json"):
+            shutil.copyfile(CHECK.parent / name, copy / name)
         environment = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         isolated = [sys.executable, "-S"]      # -S: no site-packages, so no installed lsprotocol either
 
@@ -613,11 +633,8 @@ class CommandLine(unittest.TestCase):
                 row["message"] = re.sub(r"\d+", "N", row["message"])
             return done.returncode, rows, done.stderr.splitlines()
 
-        missing = subprocess.run(isolated + ["-c", "import lsprotocol"], cwd=self.root, env=environment,
-                                 capture_output=True)
-        self.assertNotEqual(missing.returncode, 0, "the standard library must not provide lsprotocol")
-        plain, bundled = run(isolated + [str(copy / "pmg_check.py")]), run([sys.executable, str(CHECK)])
-        self.assertEqual(plain, bundled)
+        plain, checkout = run(isolated + [str(copy / "pmg_check.py")]), run([sys.executable, str(CHECK)])
+        self.assertEqual(plain, checkout)
         self.assertGreater(len(plain[1]), 100)
         self.assertEqual(plain[0], 0, plain[2])
 

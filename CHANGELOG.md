@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.3
+- Added: in the report's Top functions table, the **Where** location of one of your functions is a link that opens the function in the editor, at its first line. Clicking elsewhere in the row still highlights the function and shows its callers and callees. Library and standard-library rows stay text, and so does a file changed since the profile was taken; its tooltip says to profile again.
+- Fixed: Top functions named one sampled line of your function as its location (for example `svc.py:9`), while opening went to the function's first line; it now shows the first line (`svc.py:3`).
+- Fixed: Memory diagnosis ordered released lines by the crumbs they still held at the end, so on `generators.py` a 2.9 MB line came before a 24.9 MB one. Released lines are now ranked by their peak.
+- Changed: Memory diagnosis no longer treats released memory as harmless. A released line is labelled **Peak, then released** and shows its share of the run's traced peak, because memory freed later still counts toward the peak a memory limit or container sees. A line holding 10% or more of the peak gets advice to process its data in chunks or stream it. `summary.json` gains `share_of_traced_peak` per retention finding, and its `next_steps` name those lines.
+- Changed: precise mode records 4 traceback frames by default instead of 2 (`pythonMemoryGuardian.profile.frames`, `--frames`). On `generators.py --mode both --records 60000`, 58 MB of the 84 MB traced peak reached no line of your code at 2 frames, and 0.1 MB at 4; the run took 33 s instead of 21 s. A value you have set yourself is kept. When memory at the peak still reaches none of your lines, Memory diagnosis now says so at the top, as the status bar already did.
+
 ## 1.9.2
 - Changed, for maintainers: the Python code and tests pass Ruff (`uvx ruff check src/python tests`); two unused imports were removed from the service-mode tests. No change in behavior.
 

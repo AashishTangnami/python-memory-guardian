@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import ast
 
-from lsprotocol import types as lsp
+from .model import Position, SourceRange
 
 
 def _utf16(line: str, byte_col: int) -> int:
@@ -11,7 +11,7 @@ def _utf16(line: str, byte_col: int) -> int:
     return len(prefix.encode("utf-16-le")) // 2
 
 
-def _range(lines: list[str], node: ast.AST, span=None) -> lsp.Range:
+def _range(lines: list[str], node: ast.AST, span=None) -> SourceRange:
     if span:
         sl = el = span[0]
         c0, c1 = span[1], span[2]
@@ -20,9 +20,9 @@ def _range(lines: list[str], node: ast.AST, span=None) -> lsp.Range:
         el, c1 = node.end_lineno or sl, node.end_col_offset or c0
         if el != sl:
             el, c1 = sl, len(lines[sl - 1].encode("utf-8"))
-    return lsp.Range(
-        start=lsp.Position(line=sl - 1, character=_utf16(lines[sl - 1], c0)),
-        end=lsp.Position(line=el - 1, character=_utf16(lines[el - 1], c1)),
+    return SourceRange(
+        start=Position(line=sl - 1, character=_utf16(lines[sl - 1], c0)),
+        end=Position(line=el - 1, character=_utf16(lines[el - 1], c1)),
     )
 
 

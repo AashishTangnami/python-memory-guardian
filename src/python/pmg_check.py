@@ -11,7 +11,7 @@ the project policy of the nearest .memory-guardian.json in its folder or a paren
 pattern matches the path relative to the folder searched (for a policy, the folder of the policy
 file), or the name of any folder or file in that path.
 
-It needs Python 3.9 or later and nothing else: keep this file beside probe.py, _vendor.py,
+It needs Python 3.9 or later and nothing else: keep this file beside probe.py,
 messages.json and the rules folder (a copy of src/python is enough).
 
 Exit status:
@@ -24,56 +24,20 @@ from __future__ import annotations
 
 import argparse
 import ast
-import enum
 import fnmatch
 import json
 import os
 import pathlib
 import sys
 import tokenize
-import types
 
-import _vendor  # noqa: F401  (must come first: puts src/python/libs on sys.path)
-
-
-def _plain_lsp_types() -> None:
-    """Stand-ins for the six lsprotocol types that rules/ builds.
-
-    The language server needs pygls and lsprotocol, which ship in src/python/libs of the extension.
-    This command only reads the fields of the diagnostics, so in a copy of src/python without that
-    folder (a git checkout, a CI job) it runs on these records and needs no package.
-    tests/static/policy_test.py requires the same output both ways."""
-    class DiagnosticSeverity(enum.IntEnum):
-        Error = 1
-        Warning = 2
-        Information = 3
-        Hint = 4
-
-    class Record:
-        def __init__(self, **fields):
-            self.__dict__.update(fields)
-
-    module = types.ModuleType("lsprotocol.types")
-    module.DiagnosticSeverity = DiagnosticSeverity
-    for name in ("Position", "Range", "Location", "DiagnosticRelatedInformation", "Diagnostic"):
-        setattr(module, name, type(name, (Record,), {}))
-    package = types.ModuleType("lsprotocol")
-    package.types = module
-    sys.modules["lsprotocol"], sys.modules["lsprotocol.types"] = package, module
-
-
-try:
-    import lsprotocol.types  # noqa: F401  (the bundled copy, or one installed for this Python)
-except ImportError:
-    _plain_lsp_types()
-
-import probe  # noqa: E402
-import rules  # noqa: E402
-from rules.analyze import split_lines  # noqa: E402
+import probe
+import rules
+from rules.analyze import split_lines
 
 POLICY_FILE = ".memory-guardian.json"
 SKIPPED_FOLDERS = {"node_modules", "venv", "__pycache__"}
-LEVEL_OF = {1: "error", 2: "warning", 3: "info", 4: "hint"}
+LEVEL_OF = {severity: level for level, severity in rules.policy.SEVERITY.items()}
 RANK = {"hint": 0, "info": 1, "warning": 2, "error": 3}
 
 
@@ -193,7 +157,7 @@ def check(file: str, facts: dict, policy, trouble: list[str]) -> list[dict]:
 
     return [{"path": file, "line": d.range.start.line + 1, "column": column(d.range.start),
              "end_line": d.range.end.line + 1, "end_column": column(d.range.end),
-             "level": LEVEL_OF[int(d.severity)], "code": d.code, "message": d.message}
+             "level": LEVEL_OF[d.severity], "code": d.code, "message": d.message}
             for d in diagnostics]
 
 

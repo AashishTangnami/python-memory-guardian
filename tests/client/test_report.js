@@ -3,6 +3,8 @@ const m = { ...require("../../out/profile/parse"), ...require("../../out/profile
 const { diagnose, callTree, overview, frameOrigin, topFunctions, neighbors, functionKey, phases, hasMetric } = { ...require('../../out/report/model/diagnosis'), ...require('../../out/report/model/callTree'), ...require('../../out/report/model/overview'), ...require('../../out/report/model/phases') };
 const { remapProfileKeys, toLocal } = require('../../out/container/paths');
 const { reportHtml } = require('../../out/report/webview');
+const { recordedLocation, stateForProfile, updateReportState } = require('../../out/report/model/state');
+const { boundedComparison, buildNeighborsPayload, buildReportPayload } = require('../../out/report/model/payload');
 const file = '/app/work.py';
 const base = { time_s: 1, share: 1, python_s: 1, native_s: 0, system_s: 0, cpu_unsplit_s: 0,
   samples: 10, rss_growth_mb: 0, rss_release_mb: 0 };
@@ -32,8 +34,27 @@ assert(d[0].recommendations.some(r => r.includes('module scope')));
 assert(d[0].recommendations.some(r => r.includes('warm-up')));
 assert(d[1].recommendations.some(r => r.includes('TTL')));
 assert(!d[1].evidence.some(r => r.includes('trailing')));
-assert(d[2].recommendations[0].includes('released'));
+assert.strictEqual(d[2].peakShare, null, 'no traced peak recorded: no share');
+assert(d[2].recommendations[0].startsWith('Released, but it counted toward the peak'), 'without a share, released memory is not called harmless');
 assert.deepStrictEqual(diagnose({ ...p, memory_mode: 'fast' }), []);
+// Released lines: ranked by their peak, not by the crumbs left at the end (generators.py: 2.9 MB with 0.023 MB left
+// came before 24.9 MB with 0), and a large share of the traced peak gets the advice for data built whole.
+{
+  const released = { ...p, tracemalloc_peak_mb: 84, files: { [file]: {
+    260: { ...base, end_mb: 0.023, peak_mb: 2.9 }, 280: { ...base, end_mb: 0, peak_mb: 24.9 } } } };
+  const r = diagnose(released);
+  assert.deepStrictEqual(r.map(x => [x.line, x.status]), [[280, 'released'], [260, 'released']], 'the larger peak comes first');
+  assert.strictEqual(r[0].peakShare.toFixed(2), '0.30');
+  assert(r[0].evidence[0].startsWith('24.9 MB at its highest snapshot (30% of the run\'s traced peak), then released'), r[0].evidence[0]);
+  assert(r[0].recommendations[0].includes('process the data in chunks or stream it'), 'a large part of the peak gets the chunking advice');
+  assert(r[1].recommendations[0].startsWith('Released, and a small part of the peak'), '3% of the peak: look at the larger lines first');
+  const windowed = diagnose({ ...released, files: { [file]: { 280: { ...base, end_mb: 0, peak_mb: 24.9,
+    retention: { snapshots: 3, rises: 1, releases: 1, growth_mb: 0, observed_s: 2, points: [[0, 0], [1, 24.9], [2, 0]] } } } } }, { from: 0, to: 2 });
+  assert(windowed[0].evidence[0].includes('snapshot between 0.00 s and 2.00 s (30% of the run\'s traced peak), then released'), windowed[0].evidence[0]);
+  // Memory at the peak that reached no line of your code: the Memory diagnosis tab shows the same note as the status bar.
+  assert(m.unattributedNote({ memory_mode: 'precise', frames: 2, unattributed_peak_mb: 58.6 }).includes('Raise pythonMemoryGuardian.profile.frames'));
+  assert.strictEqual(m.unattributedNote({ memory_mode: 'precise', frames: 4, unattributed_peak_mb: 0.13 }), '');
+}
 const visual = { ...p, cpu_s: 2.4, samples: 30, rss_kind: 'current', rss_start_mb: 10, rss_end_mb: 30,
   timeline: [[0, 0, 10], [1, 12, 24], [3, 20, 30]],
   files: { [file]: { ...p.files[file], 2: { ...p.files[file][2], time_s: 2, share: .5 } } } };
@@ -281,10 +302,88 @@ assert.strictEqual(m.nativeMb({ rss_growth_mb: 400, alloc_mb: 0 }, { ...ph, nati
   'one function traced: growth elsewhere is untraced Python memory, not native');
 assert.strictEqual(overview({ ...ph, native_untraced_mb: 219, trace_function: { name: 'f', calls: 1, traced_s: 1 } }).nativeUntracedMb, null,
   'a scoped profile written before the fix still shows no run-level estimate');
+// Exercise the complete messages with plain data and no editor, files or webview.
+{
+  const context = { freshness: {}, baselines: null, compareWith: null, comparison: null, compareError: '' };
+  const initial = Object.freeze(stateForProfile(ph));
+  const focus = updateReportState(initial, ph, { type: 'focus', key: keyOf('b') });
+  const selection = updateReportState(focus, ph, { type: 'phaseDepth', depth: 2 });
+  const message = buildReportPayload(ph, selection, context);
+  assert.deepStrictEqual(message.focus, { key: keyOf('b'), name: 'b' });
+  assert.strictEqual(message.tree.nodes[0].value, 2);
+  assert.deepStrictEqual(message.threads, [['1', 'MainThread']]);
+  assert.strictEqual(message.phases.auto, false);
+  assert.strictEqual(message.baselines, null);
+  assert.deepStrictEqual(buildNeighborsPayload(ph, selection, keyOf('helper')).callers.map(f => f.name), ['b']);
+  assert.strictEqual(updateReportState(selection, ph, { type: 'phaseDepth', depth: null }).phaseDepth, undefined);
+  assert.strictEqual(updateReportState(selection, ph, { type: 'focus', key: '' }).focus, undefined);
+  assert.deepStrictEqual(stateForProfile(ph, selection), initial, 'a new run resets focus and phase depth');
+  for (const message of [{ type: 'window', from: 0, to: Infinity }, { type: 'window', from: -1, to: 2 },
+    { type: 'phaseDepth', depth: 1.5 }, { type: 'focus', key: 'unrecorded' }]) {
+    assert.strictEqual(updateReportState(initial, ph, message), undefined);
+  }
+
+  const noTime = { ...withStacks, stack_sampling: { active: false, reason: 'no time' }, memory_snapshot_at_exit: false };
+  const memory = stateForProfile(noTime);
+  assert.strictEqual(memory.metric, 'mem_peak');
+  const narrowed = updateReportState(memory, noTime, { type: 'focus', key: functionKey(memFrames[3]) });
+  const projected = buildReportPayload(noTime, narrowed, context);
+  assert.strictEqual(projected.focus.name, 'line 5', 'memory-only frames can be focused');
+  assert.strictEqual(projected.unit, 'bytes');
+  assert.strictEqual(projected.memoryStacks.snapshotAtExit, false);
+  assert.deepStrictEqual(projected.memoryStacks.exit, { t: 1, totalBytes: 4500, otherBytes: 0, truncated: true });
+  assert.strictEqual(projected.unsampled, 'no time');
+
+  const rows = Array.from({ length: 301 }, (_, i) => i + 1);
+  const many = { ...p, files: { [file]: Object.fromEntries(rows.map(n => [n, p.files[file][2]])) } };
+  const limited = buildReportPayload(many, initial, context);
+  assert.deepStrictEqual([limited.diagnoses.length, limited.diagnosisCount, limited.growingCount], [200, 301, 301]);
+  const comparison = boundedComparison({ functions: rows, lines: rows, sites: rows });
+  assert.deepStrictEqual([comparison.functions.length, comparison.lines.length, comparison.sites.length], [300, 300, 100]);
+  assert.deepStrictEqual([comparison.functionCount, comparison.lineCount, comparison.siteCount], [301, 301, 301]);
+  assert.strictEqual(rows.length, 301, 'projection leaves the underlying comparison intact');
+}
+
 const html = reportHtml('abcdef');
 assert(html.includes("metric('Leak detection','off')") && html.includes('Native allocations are not measured'), 'scoped runs say leak detection is off and native is not measured');
 assert(html.includes("default-src 'none'"));
 assert(html.includes('id="overviewTab"') && html.includes('id="memoryTimeline"') && html.includes('id="hotspots"'));
 assert(!html.includes('innerHTML'), 'profile strings must not be interpreted as HTML');
 new (require('vm').Script)(html.match(/<script nonce="abcdef">([\s\S]*?)<\/script>/)[1]);
-console.log('PASS overview data, memory diagnoses, call-path accounting, filters, report validation, and webview script syntax');
+
+// Top functions' Where: your function's first line, where the link opens it, not one sampled line.
+const sampledInside = { ...mixed, stacks: { ...mixed.stacks, frames: mixed.stacks.frames.map(f => f.name === 'handler' ? { ...f, line: 9, first_line: 3 } : f) } };
+assert(recordedLocation(sampledInside, '/app/svc.py', 3));
+assert(recordedLocation(sampledInside, '/app/svc.py', 9));
+assert(!recordedLocation(sampledInside, '/app/svc.py', 8));
+assert.strictEqual(topFunctions(sampledInside, 'python').find(r => r.name === 'handler').origin.label, 'svc.py:3', 'Where names the first line');
+// The table itself, run on a stand-in page: a link only for your unchanged code; it opens without selecting the row.
+{
+  const vm = require('vm');
+  const posted = [], ids = {};
+  const node = tag => ({ tagName: tag.toUpperCase(), children: [], value: '', style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
+    append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, setAttribute() {}, addEventListener() {}, querySelectorAll: () => [] });
+  const page = vm.createContext({ setTimeout, clearTimeout, window: { addEventListener() {} }, acquireVsCodeApi: () => ({ postMessage: x => posted.push(x) }),
+    document: { getElementById: id => (ids[id] ??= node('div')), createElement: node, createElementNS: (_, t) => node(t), querySelectorAll: () => [] } });
+  new vm.Script(html.match(/<script nonce="abcdef">([\s\S]*?)<\/script>/)[1]).runInContext(page);
+  const fnRow = (key, file, user, label) => ({ key, name: key, file, line: 3, user, origin: { label, detail: '' }, self: 1, total: 1, callers: 0, memoryMb: null, nativeMb: null });
+  page.rows = [fnRow('mine', '/app/a.py', true, 'a.py:3'), fnRow('changed', '/app/b.py', true, 'b.py:3'),
+    fnRow('dumps', '/usr/lib/python3.12/json/__init__.py', false, 'json (standard library)')];
+  new vm.Script(`data={unit:'s',mode:'fast',wall:1,tree:{nodes:[{value:3}]},functions:rows,
+    freshness:{'/app/a.py':true,'/app/b.py':false,'/usr/lib/python3.12/json/__init__.py':true}};fnTable();`).runInContext(page);
+  const where = ids.fntable.children.slice(1).map(tr => tr.children[1].children[0]);
+  assert.deepStrictEqual(where.map(w => [w.tagName, w.textContent]), [['BUTTON', 'a.py:3'], ['SPAN', 'b.py:3'], ['SPAN', 'json (standard library)']],
+    'a link for your unchanged code; text for changed files and for library code');
+  assert.match(where[1].title, /run profiling again/, 'a changed file says why it does not open');
+  let stopped = false;
+  where[0].onclick({ stopPropagation: () => { stopped = true; } });
+  assert.deepStrictEqual([{ ...posted.at(-1) }, stopped], [{ type: 'open', file: '/app/a.py', line: 3 }, true], 'the link opens the first line, without selecting the row');
+  // Memory diagnosis: the unattributed-peak note comes first, and a released line is labelled as a peak.
+  page.found = [{ file: '/app/a.py', line: 280, scope: 'normalize()', status: 'released', endMb: 0, peakMb: 24.9, peakShare: 0.3,
+    evidence: ['24.9 MB at its highest snapshot'], recommendations: ['process the data in chunks'], points: [], holders: [] }];
+  new vm.Script(`data={mode:'precise',diagnoses:found,diagnosisCount:1,freshness:{},unattributed:'58.6 MB held at the peak was allocated deep inside library code'};memory();`).runInContext(page);
+  const shown = ids.cards.children;
+  assert.deepStrictEqual([shown[0].textContent.slice(0, 7), shown[0].className], ['58.6 MB', 'warn'], 'the note leads the tab');
+  assert.strictEqual(shown[1].children[0].textContent, 'Peak, then released', 'released is shown as a peak, not as harmless');
+}
+console.log('PASS overview data, memory diagnoses, call-path accounting, filters, report validation, webview script syntax, and Top functions links');

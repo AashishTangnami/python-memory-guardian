@@ -347,3 +347,26 @@ def supervise(ns, arguments, profiler_path, script, out):
         sys.stderr.write('[pmg] memory guard stopped the run: ' + reason + '\n')
     sys.stderr.write('[pmg] guarded profile written to ' + out + '\n')
     return 130 if reason == 'interrupted' else 3 if reason else code if code >= 0 else 1
+
+
+def address_space_bytes() -> int:
+    """Linux: this process's mapped virtual address space (/proc/self/statm), or 0 if unreadable."""
+    try:
+        with open('/proc/self/statm') as statm:
+            return int(statm.readline().split()[0]) * os.sysconf('SC_PAGE_SIZE')
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def apply_child_limit(out: str, budget: int) -> None:
+    """Best-effort Linux address-space cap in the child. The parent still polls the RSS budget."""
+    if not sys.platform.startswith('linux'):
+        return
+    import resource
+    _, hard = resource.getrlimit(resource.RLIMIT_AS)
+    limit = min(budget, hard) if hard != resource.RLIM_INFINITY else budget
+    # A free-threaded build's mimalloc can reserve about 1 GiB at startup. A cap close to that
+    # would refuse the sampler thread's stack even when the process is far below its RSS budget.
+    if address_space_bytes() * 2 <= limit:
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        write_json_atomic(out + '.limit.json', {'hard_limit': 'RLIMIT_AS', 'bytes': limit})

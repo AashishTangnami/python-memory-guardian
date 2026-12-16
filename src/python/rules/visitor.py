@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass, field
-
-from lsprotocol import types as lsp
 
 from .index import FileIndex, _cycle_edge, bound_names, scoped_index
+from .model import Finding, Severity
 from .policy import EMPTY, Policy
 from .syntax import (
     _is_listish, _is_strish, _object_dtype, _occurrences, dotted, in_nested_scope, qualname,
@@ -19,19 +17,7 @@ from .tables import (
 )
 from .threads import classify
 
-W, I = lsp.DiagnosticSeverity.Warning, lsp.DiagnosticSeverity.Information
-
-
-@dataclass
-class Finding:
-    node: ast.AST
-    key: str
-    severity: lsp.DiagnosticSeverity
-    local: dict = field(default_factory=dict)
-    span: tuple[int, int, int] | None = None
-    related: list[tuple[ast.AST, str]] = field(default_factory=list)
-    subject: str | None = None      # the variable / callable the finding is about
-    text: str | None = None         # a declared policy rule carries its own message text
+W, I = Severity.Warning, Severity.Information
 
 
 def _file_open(node: ast.Call, q: str, idx: FileIndex) -> bool:

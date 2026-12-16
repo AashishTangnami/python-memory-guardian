@@ -142,6 +142,26 @@ class RunAModule(unittest.TestCase):
                              cwd=folder, capture_output=True, text=True, timeout=120)
         return run, (json.loads(out.read_text()) if out.is_file() else None)
 
+    def test_launcher_frames_exit_status_and_sampled_backend(self):
+        # Extra launcher frames change the meaning of a bounded tracemalloc traceback.
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / 'job.py').write_text(
+                'import sys\n'
+                'frame = sys._getframe().f_back\n'
+                'while frame:\n'
+                '    print(frame.f_code.co_name)\n'
+                '    frame = frame.f_back\n'
+                'print("pmg_profiler.allocations" in sys.modules, "pmg_diagnostics" in sys.modules)\n'
+                'sys.exit(7)\n')
+            run, profile = self.profile(folder, '--memory', 'off', 'job.py', '--flag')
+            self.assertEqual(run.returncode, 7, run.stderr)
+            self.assertEqual(run.stdout.splitlines(), ['run', '<module>', 'False False'])
+            self.assertEqual(profile['run']['argv'], ['--flag'])
+            self.assertEqual(profile['allocation_backend']['backend'], 'sampled')
+            self.assertFalse(profile['allocation_backend']['available'])
+            self.assertIsNone(profile['diagnostics'])
+
     def test_a_module_and_a_package_run_as_python_m(self):
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name)

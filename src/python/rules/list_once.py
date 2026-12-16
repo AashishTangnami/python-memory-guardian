@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import ast
 
+from .model import Finding, Severity
 from .syntax import _occurrences, scope_nodes
 from .tables import AGGREGATORS
-from .visitor import Finding, I
 
 
 ITERATING_CALLS = AGGREGATORS | {"iter", "enumerate", "zip"}
@@ -77,6 +77,6 @@ def _list_once(tree: ast.Module, parents: dict) -> list[Finding]:
                 continue        # used inside a nested function, which may run many times
             use = _single_use(load, parents, funcs)
             if use:
-                out.append(Finding(v, "memory-swell.list-once", I,
+                out.append(Finding(v, "memory-swell.list-once", Severity.Information,
                                    {"name": name, "call": call, "use": use}, subject=name))
     return out

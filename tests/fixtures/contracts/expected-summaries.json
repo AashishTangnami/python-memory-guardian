@@ -1,0 +1,415 @@
+{
+  "legacy": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": null,
+      "argv": null,
+      "started_at": null,
+      "memory_mode": "precise",
+      "interval_s": null,
+      "samples": null,
+      "traceback_frames": null,
+      "gil_split": true,
+      "incomplete": [],
+      "traced_function": null,
+      "command": null,
+      "cwd": null,
+      "process_id": null,
+      "memory_snapshot_at_exit": true
+    },
+    "totals": {
+      "run_duration_s": 5,
+      "process_cpu_s": null,
+      "peak_traced_mb": null,
+      "held_at_exit_mb": null,
+      "held_at_last_snapshot_mb": null,
+      "native_estimate_mb": null,
+      "rss_peak_mb": null,
+      "unattributed_peak_mb": null,
+      "tracemalloc_peak_mb": null
+    },
+    "capabilities": {
+      "python_allocation_events": "unavailable",
+      "native_allocation_events": "unavailable",
+      "process_rss": "unavailable",
+      "exit_retention": "unavailable",
+      "garbage_collection": "unavailable"
+    },
+    "retention": [
+      {
+        "file": "job.py",
+        "line": 1,
+        "status": "growing",
+        "held_at_exit_mb": 2,
+        "held_at_last_snapshot_mb": 2,
+        "largest_snapshot_mb": 2,
+        "share_of_traced_peak": null
+      }
+    ]
+  },
+  "precise": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": "linux",
+      "argv": [],
+      "started_at": "2026-01-01T00:00:00Z",
+      "memory_mode": "precise",
+      "interval_s": 0.01,
+      "samples": 0,
+      "traceback_frames": 4,
+      "gil_split": true,
+      "incomplete": [],
+      "traced_function": null,
+      "command": [
+        "python",
+        "job.py"
+      ],
+      "cwd": "/project",
+      "process_id": 42,
+      "memory_snapshot_at_exit": true
+    },
+    "totals": {
+      "run_duration_s": 5,
+      "process_cpu_s": 0,
+      "peak_traced_mb": 100,
+      "held_at_exit_mb": 0,
+      "held_at_last_snapshot_mb": 0,
+      "native_estimate_mb": null,
+      "rss_peak_mb": null,
+      "unattributed_peak_mb": 0,
+      "tracemalloc_peak_mb": 4
+    },
+    "capabilities": {
+      "python_allocation_events": "unavailable",
+      "native_allocation_events": "unavailable",
+      "process_rss": "unavailable",
+      "exit_retention": "supported",
+      "garbage_collection": "supported"
+    },
+    "retention": [
+      {
+        "file": "job.py",
+        "line": 1,
+        "status": "released",
+        "held_at_exit_mb": 0,
+        "held_at_last_snapshot_mb": 0,
+        "largest_snapshot_mb": 5,
+        "share_of_traced_peak": 1
+      }
+    ]
+  },
+  "fastCompleted": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": null,
+      "argv": null,
+      "started_at": null,
+      "memory_mode": "fast",
+      "interval_s": null,
+      "samples": null,
+      "traceback_frames": null,
+      "gil_split": true,
+      "incomplete": [
+        "Memory guard: 256 MiB budget including in-process profiling; RSS polling can overshoot."
+      ],
+      "traced_function": null,
+      "command": null,
+      "cwd": null,
+      "process_id": 42,
+      "memory_snapshot_at_exit": null
+    },
+    "totals": {
+      "run_duration_s": 5,
+      "process_cpu_s": null,
+      "peak_traced_mb": null,
+      "held_at_exit_mb": null,
+      "held_at_last_snapshot_mb": null,
+      "native_estimate_mb": null,
+      "rss_peak_mb": 40,
+      "unattributed_peak_mb": null,
+      "tracemalloc_peak_mb": null
+    },
+    "capabilities": {
+      "python_allocation_events": "unavailable",
+      "native_allocation_events": "unavailable",
+      "process_rss": "supported",
+      "exit_retention": "unavailable",
+      "garbage_collection": "unavailable"
+    },
+    "retention": null
+  },
+  "timeOnlyService": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": "linux",
+      "argv": [],
+      "started_at": null,
+      "memory_mode": "off",
+      "interval_s": null,
+      "samples": null,
+      "traceback_frames": null,
+      "gil_split": true,
+      "incomplete": [],
+      "traced_function": null,
+      "command": null,
+      "cwd": null,
+      "process_id": 42,
+      "memory_snapshot_at_exit": null
+    },
+    "totals": {
+      "run_duration_s": 5,
+      "process_cpu_s": null,
+      "peak_traced_mb": null,
+      "held_at_exit_mb": null,
+      "held_at_last_snapshot_mb": null,
+      "native_estimate_mb": null,
+      "rss_peak_mb": null,
+      "unattributed_peak_mb": null,
+      "tracemalloc_peak_mb": null
+    },
+    "capabilities": {
+      "python_allocation_events": "unavailable",
+      "native_allocation_events": "unavailable",
+      "process_rss": "unavailable",
+      "exit_retention": "unavailable",
+      "garbage_collection": "unavailable"
+    },
+    "retention": null
+  },
+  "interrupted": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": "linux",
+      "argv": [],
+      "started_at": null,
+      "memory_mode": "precise",
+      "interval_s": null,
+      "samples": null,
+      "traceback_frames": null,
+      "gil_split": false,
+      "incomplete": [
+        "Memory guard stopped the run (interrupted). The profile is incomplete; this is not a confirmed leak or OOM.",
+        "Memory guard: 256 MiB budget including in-process profiling; RSS polling can overshoot.",
+        "Sampling stopped early (interrupted; no completed execution profile is available); later timing is missing."
+      ],
+      "traced_function": null,
+      "command": [
+        "python",
+        "job.py"
+      ],
+      "cwd": "/project",
+      "process_id": 42,
+      "memory_snapshot_at_exit": false
+    },
+    "totals": {
+      "run_duration_s": 2,
+      "process_cpu_s": null,
+      "peak_traced_mb": null,
+      "held_at_exit_mb": null,
+      "held_at_last_snapshot_mb": null,
+      "native_estimate_mb": null,
+      "rss_peak_mb": null,
+      "unattributed_peak_mb": null,
+      "tracemalloc_peak_mb": null
+    },
+    "capabilities": {
+      "python_allocation_events": "unavailable",
+      "native_allocation_events": "unavailable",
+      "process_rss": "unavailable",
+      "exit_retention": "unavailable",
+      "garbage_collection": "unavailable"
+    },
+    "retention": []
+  },
+  "scoped": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": null,
+      "argv": null,
+      "started_at": null,
+      "memory_mode": "precise",
+      "interval_s": null,
+      "samples": null,
+      "traceback_frames": null,
+      "gil_split": true,
+      "incomplete": [],
+      "traced_function": {
+        "name": "work",
+        "calls": 1,
+        "traced_s": 3
+      },
+      "command": null,
+      "cwd": null,
+      "process_id": null,
+      "memory_snapshot_at_exit": false
+    },
+    "totals": {
+      "run_duration_s": 5,
+      "process_cpu_s": null,
+      "peak_traced_mb": 3,
+      "held_at_exit_mb": null,
+      "held_at_last_snapshot_mb": 3,
+      "native_estimate_mb": null,
+      "rss_peak_mb": null,
+      "unattributed_peak_mb": null,
+      "tracemalloc_peak_mb": null
+    },
+    "capabilities": {
+      "python_allocation_events": "unavailable",
+      "native_allocation_events": "unavailable",
+      "process_rss": "unavailable",
+      "exit_retention": "unavailable",
+      "garbage_collection": "unavailable"
+    },
+    "retention": [
+      {
+        "file": "job.py",
+        "line": 1,
+        "status": "retained",
+        "held_at_exit_mb": null,
+        "held_at_last_snapshot_mb": 3,
+        "largest_snapshot_mb": 3,
+        "share_of_traced_peak": null
+      }
+    ]
+  },
+  "lost": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": null,
+      "argv": null,
+      "started_at": null,
+      "memory_mode": "precise",
+      "interval_s": null,
+      "samples": null,
+      "traceback_frames": null,
+      "gil_split": true,
+      "incomplete": [
+        "The script stopped tracemalloc at 4.00 s; precise memory evidence covers only the run before that, and leak detection was skipped."
+      ],
+      "traced_function": null,
+      "command": null,
+      "cwd": null,
+      "process_id": null,
+      "memory_snapshot_at_exit": false
+    },
+    "totals": {
+      "run_duration_s": 5,
+      "process_cpu_s": null,
+      "peak_traced_mb": 3,
+      "held_at_exit_mb": null,
+      "held_at_last_snapshot_mb": 3,
+      "native_estimate_mb": null,
+      "rss_peak_mb": null,
+      "unattributed_peak_mb": null,
+      "tracemalloc_peak_mb": null
+    },
+    "capabilities": {
+      "python_allocation_events": "unavailable",
+      "native_allocation_events": "unavailable",
+      "process_rss": "unavailable",
+      "exit_retention": "unavailable",
+      "garbage_collection": "unavailable"
+    },
+    "retention": [
+      {
+        "file": "job.py",
+        "line": 1,
+        "status": "retained",
+        "held_at_exit_mb": null,
+        "held_at_last_snapshot_mb": 3,
+        "largest_snapshot_mb": 3,
+        "share_of_traced_peak": null
+      }
+    ]
+  },
+  "memray": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": null,
+      "argv": null,
+      "started_at": null,
+      "memory_mode": "fast",
+      "interval_s": null,
+      "samples": null,
+      "traceback_frames": null,
+      "gil_split": true,
+      "incomplete": [
+        "Allocator capture adds runtime and memory overhead. Captured timings describe the instrumented program; capture-file analysis also adds profiler runtime."
+      ],
+      "traced_function": null,
+      "command": null,
+      "cwd": null,
+      "process_id": null,
+      "memory_snapshot_at_exit": null
+    },
+    "totals": {
+      "run_duration_s": 5,
+      "process_cpu_s": null,
+      "peak_traced_mb": null,
+      "held_at_exit_mb": null,
+      "held_at_last_snapshot_mb": null,
+      "native_estimate_mb": null,
+      "rss_peak_mb": null,
+      "unattributed_peak_mb": null,
+      "tracemalloc_peak_mb": null
+    },
+    "capabilities": {
+      "python_allocation_events": "partial",
+      "native_allocation_events": "partial",
+      "process_rss": "partial",
+      "exit_retention": "unavailable",
+      "garbage_collection": "unavailable"
+    },
+    "retention": null
+  },
+  "memrayPartial": {
+    "run": {
+      "script": "job.py",
+      "python": "3.13.0",
+      "platform": null,
+      "argv": null,
+      "started_at": null,
+      "memory_mode": "fast",
+      "interval_s": null,
+      "samples": null,
+      "traceback_frames": null,
+      "gil_split": true,
+      "incomplete": [
+        "Allocator capture adds runtime and memory overhead. Captured timings describe the instrumented program; capture-file analysis also adds profiler runtime."
+      ],
+      "traced_function": null,
+      "command": null,
+      "cwd": null,
+      "process_id": null,
+      "memory_snapshot_at_exit": null
+    },
+    "totals": {
+      "run_duration_s": 5,
+      "process_cpu_s": null,
+      "peak_traced_mb": null,
+      "held_at_exit_mb": null,
+      "held_at_last_snapshot_mb": null,
+      "native_estimate_mb": null,
+      "rss_peak_mb": null,
+      "unattributed_peak_mb": null,
+      "tracemalloc_peak_mb": null
+    },
+    "capabilities": {
+      "python_allocation_events": "unavailable",
+      "native_allocation_events": "partial",
+      "process_rss": "unavailable",
+      "exit_retention": "unavailable",
+      "garbage_collection": "unavailable"
+    },
+    "retention": null
+  }
+}

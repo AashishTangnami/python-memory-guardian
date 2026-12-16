@@ -11,14 +11,10 @@ from __future__ import annotations
 
 import ast
 
-from lsprotocol import types as lsp
-
 from .index import bound_names
+from .model import Finding, Severity
 from .syntax import qualname, scope_nodes
 from .tables import EMPTY_CONTAINER_CALLS, GROW_METHODS, SHRINK_METHODS
-from .visitor import Finding
-
-I = lsp.DiagnosticSeverity.Information
 
 
 def _empty_container(value: ast.AST, imports: dict[str, str]) -> bool:
@@ -100,6 +96,6 @@ def _module_growth(tree: ast.Module, imports: dict[str, str], parents: dict) -> 
     for name, (site, func) in grown.items():
         if name in shrunk:
             continue
-        out.append(Finding(names[name], "memory-swell.module-growth", I, {"name": name}, subject=name,
+        out.append(Finding(names[name], "memory-swell.module-growth", Severity.Information, {"name": name}, subject=name,
                            related=[(site, f"`{name}` grows here, in {func}()")]))
     return out

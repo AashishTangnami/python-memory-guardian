@@ -9,7 +9,7 @@ from pathlib import Path
 import sysconfig
 import tempfile
 
-SCHEMA = 3
+from ._contract import SCHEMA as SCHEMA
 
 _PACKAGE = Path(__file__).parent
 _HOME = _PACKAGE.parent

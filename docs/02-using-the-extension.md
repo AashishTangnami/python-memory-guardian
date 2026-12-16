@@ -66,7 +66,11 @@ Every workspace folder counts as your code when you profile, the file's own firs
 
 ### Memory diagnosis
 
-In precise mode, findings are grouped as **suspected growing retention**, **retained at the last observed snapshot**, and **released during the run**. A warm-up followed by a stable plateau does not count as continued growth. Each shows memory trends, named holders where found, and investigation steps. Growth and cycles alone do not prove a leak. After tracing loss or scoped tracing, exit retention is unavailable. Both memory modes list objects found by a bounded ownership scan; a completed scan does not imply a complete ownership graph.
+In precise mode the whole-run report groups findings under **Suspected growing retention**, **Retained at end — leak unconfirmed** and **Peak, then released**. Check the trend, possible holders and suggested next steps. A stable plateau after warm-up can keep a line out of the growing group. A time window tests growth within that interval, even when the whole run lacks an exit snapshot. Growth or cycles alone cannot prove a leak. After tracing loss or function-scoped tracing, the last observation can precede the end of the run.
+
+Released lines are ranked by their largest snapshot. **Check the MB values before acting on a peak percentage.** The displayed percentage and the 10% threshold for advice to process data in chunks currently use profiler bookkeeping as the denominator. The [summary reference](reference/profile-format.md#summary-contract) explains how to compare a line with the program's traced peak.
+
+When at least 1 MB at the peak has no user frame in its traceback, a note suggests raising `pythonMemoryGuardian.profile.frames`. Both memory modes list objects found by a bounded search. That search can miss references even when it completes.
 
 Profiles with cooperative diagnostics also show capability states and evidence cards with workload, source, confidence, saved trace and reproduction command. A confirmed concurrency conflict requires observed conflicting access; static candidates remain potential. Cooperative coverage only includes explicitly instrumented operations. See the [CLI](reference/cli.md) for this opt-in mode.
 
@@ -78,7 +82,7 @@ Aggregated Python call stacks, including library frames. Boxes are colored by or
 - **Direction:** top-down (callers above callees) or bottom-up, where each top box is a function in which time was spent or memory allocated, merged across its call lines, with its callers below.
 - **Frames:** group consecutive library or internal frames into one box (default), show every frame, or show only your code with library time counted in your calling function.
 - **Thread** and **Find** filter the chart. Click a frame to zoom; Ctrl/Cmd-click opens your source. Calls too narrow to read merge into one striped `+N smaller calls` box, a breadcrumb shows where you are, and **Hottest path** zooms to the most expensive chain.
-- **Top functions** below the chart ranks functions by their time summed across all call paths (self, total, memory for your own functions, callers). Select one to see its callers and callees, or to focus the chart on its stacks.
+- **Top functions** below the chart ranks functions by their time summed across all call paths (self, total, memory for your own functions, callers). Select one to see its callers and callees, or to focus the chart on its stacks. For your own functions, **Where** shows the function's first line and is a link: click it to open the function in the editor. It stays plain text for installed packages and the standard library, and for a file that changed since the profile was taken (profile again to open it).
 
 Native timing is an estimate at the Python call site; C/C++ frames are not captured. Across threads, sampled time can exceed the run duration.
 
@@ -122,7 +126,7 @@ Run **Toggle Profile Overlay** to hide or show labels, and **Clear Profile** to 
 
 ## Run summary
 
-The extension writes **`.pmg/summary.json`** next to `.pmg/profile.json` for each profiling run. It contains run details, process observations, retained snapshot evidence, GC metrics, cooperative diagnostics when enabled, source freshness, comparisons and next steps. Findings carry category, severity, confidence, workload, source and reproduction metadata. Each section states its method and limits. Unsupported observations remain null and capability states explain why. Last observed bytes are separate from exit bytes; exit comparisons are omitted without an exit snapshot. The summary follows `pmg-summary/1`, described by the [summary schema](pmg-summary.schema.json) and [profile contract](reference/profile-format.md#summary-contract). It is refreshed with editor inputs and removed with its profile. The standalone profiler writes the profile and diagnostic trace; the extension writes the summary.
+The extension writes **`.pmg/summary.json`** when it loads a valid `.pmg/profile.json`. Opening a profile at another path does not generate a summary for it. It contains run details, process observations, retained snapshot evidence, GC metrics, cooperative diagnostics when enabled, source freshness, comparisons and next steps. Findings carry category, severity, confidence, workload, source and reproduction metadata. Each section states its method and limits. Unsupported observations remain null and capability states explain why. Last observed bytes are separate from exit bytes; exit comparisons are omitted without an exit snapshot. The summary follows `pmg-summary/1`, described by the [summary schema](pmg-summary.schema.json) and [profile contract](reference/profile-format.md#summary-contract). Editor changes can refresh the summary. Deleting the most recently loaded run profile also removes its summary if possible. The extension skips cleanup when `.pmg` is a symbolic link. The standalone profiler writes the profile and diagnostic trace; the extension writes the summary.
 
 ## Commands and settings
 
@@ -146,7 +150,7 @@ All commands start with **Python Memory Guardian:** in the Command Palette.
 | `pythonMemoryGuardian.profile.memoryMode` | `fast` | Memory mode offered first when profiling |
 | `pythonMemoryGuardian.profile.hotShare` | `0.05` | Runtime share that makes a line hot |
 | `pythonMemoryGuardian.profile.hotMB` | `50` | Memory (MB) that makes a line hot |
-| `pythonMemoryGuardian.profile.frames` | `2` | Precise mode: traceback depth. Higher ties more library-internal memory back to your lines, but is slower (on `import pandas`: 2 frames 1.3 s, 8 frames 2.9 s, 32 frames 7.5 s) |
+| `pythonMemoryGuardian.profile.frames` | `4` | Precise mode: traceback depth. Higher ties more library-internal memory back to your lines, but is slower (on `import pandas`: 2 frames 1.3 s, 8 frames 2.9 s, 32 frames 7.5 s; on `generators.py --mode both --records 60000`: 2 frames 21 s, 4 frames 33 s, 8 frames 82 s). At 2 frames, 58 MB of that run's 84 MB traced peak reached no line of your code; at 4, 0.1 MB |
 | `pythonMemoryGuardian.profile.monitoring` | `off` | Optional Python 3.12+ line-event coverage (`lines`); may add overhead, with sampling retained for timing |
 | `pythonMemoryGuardian.container.execPrefix` | `[]` | Container mode only, see [container setup](03-container-setup.md#docker-or-compose-with-vs-code-on-the-host) |
 | `pythonMemoryGuardian.container.interpreter` | `python3` | Container mode only: Python inside the container |

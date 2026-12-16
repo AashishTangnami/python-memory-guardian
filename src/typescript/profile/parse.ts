@@ -1,4 +1,5 @@
 /** Schema validation for profile JSON. No `vscode` import. */
+import { MEMORY_MODES, MONITORING_MODES, PROFILE_VERSIONS } from '../contracts';
 import { validAllocationBackend } from './allocation';
 import { validMemoryGuard } from './memoryGuard';
 import { DiagnosticEvent, MemoryObservation, Profile, RuntimeFinding } from './types';
@@ -9,9 +10,9 @@ export function parseProfile(json: string): Profile | undefined {
     const record = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
     const number = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
     const numeric = (v: Record<string, any>, fields: string[]) => fields.every(k => number(v[k]));
-    if (!record(p) || ![2, 3].includes(p.schema) || typeof p.script !== 'string'
+    if (!record(p) || !PROFILE_VERSIONS.includes(p.schema) || typeof p.script !== 'string'
       || typeof p.python !== 'string' || typeof p.gil_split !== 'boolean'
-      || !number(p.wall_s) || !['fast', 'precise', 'off'].includes(p.memory_mode)
+      || !number(p.wall_s) || !MEMORY_MODES.includes(p.memory_mode)
       || !record(p.files) || !record(p.functions ?? {}) || !record(p.file_hashes ?? {})) return undefined;
     if (![p.peak_traced_mb, p.rss_peak_mb, p.unattributed_peak_mb, p.native_untraced_mb, p.snapshot_kept_mb].every(v => v == null || number(v))) return undefined;
     if (!['cpu_s', 'samples', 'interval_s', 'snapshots', 'rss_start_mb', 'rss_end_mb']
@@ -90,7 +91,7 @@ export function parseProfile(json: string): Profile | undefined {
         || (lo.truncated != null && typeof lo.truncated !== 'boolean')) return undefined;
     }
     if (p.monitoring != null && (!record(p.monitoring)
-      || !['off', 'lines'].includes(p.monitoring.requested)
+      || !MONITORING_MODES.includes(p.monitoring.requested)
       || typeof p.monitoring.active !== 'boolean'
       || (p.monitoring.reason != null && typeof p.monitoring.reason !== 'string')
       || !Number.isSafeInteger(p.monitoring.dropped_line_events)

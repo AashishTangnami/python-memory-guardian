@@ -4,12 +4,11 @@ from __future__ import annotations
 import ast
 import re
 
-from lsprotocol import types as lsp
-
 from .index import index_file
 from .list_once import _list_once
 from .module_growth import _module_growth
 from .messages import render
+from .model import Diagnostic, Location, RelatedInformation
 from .policy import EMPTY, MARKER as SUPPRESS, SEVERITY, Policy
 from .positions import _range, _scopes, prefix, scope_label
 from .tables import DEFAULT_TRAITS, RULE_TRAITS
@@ -27,7 +26,7 @@ def split_lines(source: str) -> list[str]:
 
 
 def analyze(source: str, uri: str = "file:///untitled.py", facts: dict | None = None,
-            policy: Policy | None = None) -> list[lsp.Diagnostic] | None:
+            policy: Policy | None = None) -> list[Diagnostic] | None:
     """Diagnostics for `source`, or None if it does not parse (mid-typing) or nests too deeply.
     `policy` is the project policy that applies to this document (rules/policy.py); None means none."""
     # An expression that chains hundreds of operators or calls (generated code) is deeper than the
@@ -47,7 +46,7 @@ def analyze(source: str, uri: str = "file:///untitled.py", facts: dict | None = 
         return None
 
 
-def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Policy) -> list[lsp.Diagnostic]:
+def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Policy) -> list[Diagnostic]:
     levelled = bool(policy.levels or policy.declared)
     lines = split_lines(source)
     v = Visitor(index_file(tree), facts, tree, policy)
@@ -67,7 +66,7 @@ def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Polic
         if levelled and (level := policy.level(fd.key)) is not None:
             if level == "off":
                 continue
-            severity, level_source = lsp.DiagnosticSeverity(SEVERITY[level]), "policy"
+            severity, level_source = SEVERITY[level], "policy"
         # A suppression comment on the finding's line: applied, or refused by the policy with a
         # sentence that says why, or about other codes.
         if SUPPRESS in lines[rng.start.line]:
@@ -75,13 +74,13 @@ def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Polic
             if rejected is True:
                 continue
         seen.add(key)
-        related = [lsp.DiagnosticRelatedInformation(
-            location=lsp.Location(uri=uri, range=_range(lines, n)), message=m)
+        related = [RelatedInformation(
+            location=Location(uri=uri, range=_range(lines, n)), message=m)
             for n, m in fd.related] or None
         start = (fd.span[0], fd.span[1]) if fd.span else (fd.node.lineno, fd.node.col_offset)
         head = prefix(scope_label(scopes, start), fd.subject)
         strength, fix_safety = RULE_TRAITS.get(fd.key, DEFAULT_TRAITS)
-        diags.append(lsp.Diagnostic(
+        diags.append(Diagnostic(
             range=rng, severity=severity, source=SOURCE, code=fd.key, related_information=related,
             message=head + (render(fd.key, facts, fd.local) if fd.text is None else fd.text) + rejected,
             data={"schema_version": 3, "analysis": "static", "category": fd.key,

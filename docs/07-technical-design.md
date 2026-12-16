@@ -87,7 +87,7 @@ A rule gives a warning only when its pattern is clear. For example, `memory-swel
 
 PMG has two language servers with the same rules:
 
-- **Python server.** It uses the `ast` module. It needs Python 3.9 or later on the computer with the editor.
+- **Python server.** It needs Python 3.9 or later on the computer with the editor. The `rules` package uses `ast` to check the source. The server converts the results to the Language Server Protocol (LSP) format.
 - **Rust server.** It uses tree-sitter. It does not need Python.
 
 The setting `pythonMemoryGuardian.backend` selects the server. Both servers use the same message file, `src/python/messages.json`. A parity test sends the same files to both servers. The test fails if one server gives a different code, range, severity or message.
@@ -122,7 +122,7 @@ If an entry in a policy file is incorrect, the server ignores that entry and sho
 
 A policy changes only how the server treats the syntax of one file. It cannot give the server data about types or about other files.
 
-The command `pmg_check.py` runs the same analysis from a terminal and sets an exit status. It uses the code of the Python server. It needs only Python: if the bundled packages are absent, the command uses small records in their place. Without a path, it examines the current folder. Its last line gives the result.
+The command `pmg_check.py` calls the same `rules.analyze` function as the Python server. It uses the Python standard library. It prints the results as text or JSON and sets an exit status. Without a path, it examines the current folder. Its last line gives the result.
 
 ## 5. Runtime profiler
 
@@ -182,14 +182,15 @@ Snapshot cost increases with the traced memory. It is approximately 5 to 8 ns fo
 
 **Memory without a line of your code.** A library can allocate memory deep in its own code. Then the 2-frame stack often has no frame of your code. An example is `import pandas`. The profile gives this memory as `unattributed_peak_mb`, and the status bar tooltip shows it. A larger traceback depth finds more of it, but it is slower. On a pandas import, 32 frames found 8 MB of 39 MB.
 
-**Leaks.** The profiler marks a line as a "suspected leak" when all these conditions are true:
+**Leaks.** Python checks up to six recent snapshots. It needs at least four. A change must exceed the larger of 1 KiB and 0.1% of the previous value to count as a rise or a fall. Python marks a line as a candidate if all these conditions hold.
 
-- The last six snapshots, which include the snapshot at exit, have no decrease above the noise limit.
-- At least three transitions increase by more than 1 KiB or 0.1% of the preceding value, whichever is larger.
-- At least one of the last three transitions increases. The snapshot at exit adds one transition but no time, so the rule accepts one more flat transition at the end. Total recent growth exceeds 64 KiB or 1% of the final value, whichever is larger.
-- At least 1 MB of it was in use at the end.
+- The series has no fall above this limit.
+- At least three changes count as rises.
+- At least one of the last three changes counts as a rise.
+- Total growth across the series is at least the larger of 64 KiB and 1% of the final value.
+- The final snapshot shows at least 1 MiB for the line.
 
-This needs at least four snapshots. Thus a very short run can show no suspected leak. If your script stops `tracemalloc`, the precise data stops at that time, and the report tells when.
+Python omits the flag if the script stops `tracemalloc` or the trace covers only one function. For the whole run, the report also requires evidence at exit. It applies a [second test](reference/profile-format.md#retention-decisions) to the saved trend points when available.
 
 This is a recent-growth candidate. It does not prove unwanted retention. A plateau removes old warmup increases from the decision. A confirmed retention issue needs a declared cleanup point or repeated-operation evidence; the explicit [diagnostic API](diagnostics.md) can supply that evidence.
 
@@ -201,7 +202,7 @@ The owner search starts at user module globals. It follows builtin containers an
 
 `tracemalloc` cannot see all memory that C extensions get directly from the operating system. Precise mode can expose a process RSS residual:
 
-> RSS residual ≈ RSS peak − RSS at start − traced peak − largest tracer bookkeeping
+> RSS residual ≈ highest sampled RSS − RSS at start − traced peak − largest tracer bookkeeping
 
 The bookkeeping is the memory that `tracemalloc` itself uses to record each allocation. It is large. For 300,000 small dictionaries, it was 72 MB, and the data was 81 MB.
 
@@ -213,7 +214,7 @@ A snapshot copies every trace record into memory that `tracemalloc` does not tra
 
 > kept ≈ RSS at end − RSS at start − traced memory at exit − 2 × largest tracer bookkeeping − snapshot memory
 
-If the kept value is 50 MB or more, Python freed 50 MB or more of its traced peak, and Python holds less than half of the kept value at exit, the report shows the kept value and advice. On macOS with Python 3.13, a program that built and freed 1.5 million small dictionaries kept 316.5 MB by this calculation. There is no measurement on Linux. The value is a process observation. It has no allocating line.
+If the kept value is 50 MB or more, Python freed 50 MB or more of its traced peak, and Python holds at most half of the kept value at exit, the report shows the kept value and advice. On macOS with Python 3.13, a program that built and freed 1.5 million small dictionaries kept 316.5 MB by this calculation. There is no measurement on Linux. The value is a process observation. It has no allocating line.
 
 ### 5.7 Allocation by call path
 

@@ -57,6 +57,12 @@ jobs:
         if: ${{ !cancelled() }}
       - run: npm run test:parity
         if: ${{ !cancelled() }}
+      - run: npm run check:contracts
+        if: ${{ !cancelled() }}
+      - run: node scripts/py.js tests/profiler/profile_contract_test.py
+        if: ${{ !cancelled() }}
+      - run: node tests/client/test_contracts.js
+        if: ${{ !cancelled() }}
       - run: node scripts/py.js tests/profiler/profiler_regression_test.py
         if: ${{ !cancelled() }}
       - run: node scripts/py.js tests/profiler/runtime_acceptance_test.py
@@ -83,9 +89,13 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node tests/client/test_report.js
         if: ${{ !cancelled() }}
+      - run: node tests/client/test_report_view.js
+        if: ${{ !cancelled() }}
       - run: node tests/client/test_compare.js
         if: ${{ !cancelled() }}
       - run: node tests/client/test_summary.js
+        if: ${{ !cancelled() }}
+      - run: node tests/client/test_summary_writer.js
         if: ${{ !cancelled() }}
       - run: node tests/client/test_run_options.js
         if: ${{ !cancelled() }}

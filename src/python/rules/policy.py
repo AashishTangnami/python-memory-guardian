@@ -10,10 +10,11 @@ import re
 from dataclasses import dataclass, field
 
 from .messages import MESSAGES
+from .model import Severity
 
 MARKER = "memory-guardian: ignore"
-# Level name -> LSP severity. `off` has no severity: the finding is dropped.
-SEVERITY = {"error": 1, "warning": 2, "info": 3, "hint": 4}
+# A level of `off` drops the finding.
+SEVERITY = {"error": Severity.Error, "warning": Severity.Warning, "info": Severity.Information, "hint": Severity.Hint}
 LEVELS = ("off", "hint", "info", "warning", "error")
 BAD_LEVEL = "level must be one of off, hint, info, warning, error"
 DOTTED_HINT = "must be a dotted name such as `package.function`"

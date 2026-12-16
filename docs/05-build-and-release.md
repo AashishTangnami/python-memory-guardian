@@ -419,6 +419,14 @@ Prefer *unpublish* unless you're certain.
 
 **Not run:** an actual Marketplace upload or publish (it needs a real publisher account); a GitHub Actions release workflow, including the musl, macOS and Windows builds; the Entra ID setup.
 
+### 1.9.3 (December 10, 2026)
+
+| Gate | Status |
+|---|---|
+| Version and notes | All four version locations and `Cargo.lock` are 1.9.3; `CHANGELOG.md` has a 1.9.3 section. The change is in `report/webview.ts` (Top functions' Where link) and `report/model/callTree.ts` (Where names a user function's first line), with docs; the uvicorn stand-in test now uses 5 million rows per call. |
+| Tests | On Python 3.13.0, macOS ARM: `npm test` passes (compile, the Rust-required parity check, `test:runtime` with the extended `test_report.js`, `test:guard`); `test_report.js` runs the Top functions table on a stand-in page and fails when the first-line fix is removed. Ruff, `npm run lint:client`, `npm run format:check` and `server_lifecycle_test.py` pass; `service_environments_test.py` passes three times in a row on 3.13 and on 3.9.6. In the first full run, the uvicorn stand-in test failed once: a 2-million-row call got so few samples that the calling line tied with the pipeline; the calls were lengthened. Not run: the link clicked in a real VS Code window; a VSIX build; Windows and Linux. |
+| Memory diagnosis fixes (December 12, 2026, same version) | `report/model/diagnosis.ts` ranks released lines by peak and gives each its share of the traced peak (advice to chunk or stream from 10%); the tab shows `unattributedNote` and labels released lines "Peak, then released"; `summary.json` adds `share_of_traced_peak` and peak lines in `next_steps`; the precise traceback default is 4 (`cli.py`, `session.py`, `runner.ts`, `package.json`). Measured on `generators.py --mode both --records 60000`, precise mode: 2 frames 21 s with 58.6 MB of the 84 MB traced peak unattributed; 4 frames 33 s with 0.13 MB; 8 frames 82 s. At 4 frames the list now starts with `iter_raw_records:235` 58.4 MB (69%), `api_pages:202` 37.9 MB (45%), `normalize:280` 24.9 MB (30%). `npm test` passes on Python 3.13.0 with the profiler tests at the new default; Ruff, the client linter, the format check and `server_lifecycle_test.py` pass; `service_test.py` and `stop_and_module_test.py` pass on 3.9.6. The sort test fails with the old ordering. Not run: the tab seen in a real VS Code window; Windows and Linux. |
+
 ### 1.9.2 (December 9, 2026)
 
 | Gate | Status |

@@ -25,7 +25,7 @@ import rules
 
 DEBOUNCE_SECONDS = 0.35
 
-server = LanguageServer("python-memory-guardian", "1.9.2")  # keep in step with package.json
+server = LanguageServer("python-memory-guardian", "1.9.3")  # keep in step with package.json
 FACTS: dict = {}
 POLICIES: list = []          # rules.policy.Entry, one per policy file the client sent
 _pending: dict[str, asyncio.TimerHandle] = {}
@@ -57,6 +57,29 @@ def on_initialized(ls: LanguageServer, params: lsp.InitializedParams):
                 type=lsp.MessageType.Warning, message=rules.policy.notice(entry)))
 
 
+def _lsp_range(span: rules.SourceRange) -> lsp.Range:
+    return lsp.Range(
+        start=lsp.Position(line=span.start.line, character=span.start.character),
+        end=lsp.Position(line=span.end.line, character=span.end.character),
+    )
+
+
+def _lsp_diagnostic(diagnostic: rules.Diagnostic) -> lsp.Diagnostic:
+    """Convert the final result at publication. The rule engine already computed UTF-16 columns."""
+    related = [
+        lsp.DiagnosticRelatedInformation(
+            location=lsp.Location(uri=item.location.uri, range=_lsp_range(item.location.range)),
+            message=item.message,
+        )
+        for item in diagnostic.related_information or ()
+    ]
+    return lsp.Diagnostic(
+        range=_lsp_range(diagnostic.range), severity=lsp.DiagnosticSeverity(diagnostic.severity),
+        source=diagnostic.source, code=diagnostic.code, message=diagnostic.message,
+        related_information=related or None, data=diagnostic.data,
+    )
+
+
 def _publish(ls: LanguageServer, uri: str) -> None:
     if (h := _pending.pop(uri, None)) is not None:
         h.cancel()
@@ -64,8 +87,8 @@ def _publish(ls: LanguageServer, uri: str) -> None:
     diags = rules.analyze(doc.source, uri, FACTS, rules.policy.select(POLICIES, uri))
     if diags is None:
         return  # syntax error while typing: keep last good diagnostics
-    ls.text_document_publish_diagnostics(
-        lsp.PublishDiagnosticsParams(uri=uri, diagnostics=diags, version=doc.version))
+    ls.text_document_publish_diagnostics(lsp.PublishDiagnosticsParams(
+        uri=uri, diagnostics=[_lsp_diagnostic(d) for d in diags], version=doc.version))
 
 
 def _schedule(ls: LanguageServer, uri: str) -> None:
