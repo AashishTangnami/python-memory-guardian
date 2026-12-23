@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.15
+- Fixed, in the tests only: `profiler_test.py` could fail on a busy computer, because the time of a sort was sometimes counted on the sleep that followed it.
+
 ## 1.12.14
 - Changed: the README is rewritten, with screenshots of the report, a table of what the rules find, the cost of each profiling mode and the known limits. It gives the install steps that work before PMG is on PyPI and the Marketplace.
 
