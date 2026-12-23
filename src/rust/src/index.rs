@@ -11,6 +11,8 @@ use crate::tables::*;
 pub(crate) struct ClassInfo<'t> {
     pub(crate) needs_slots: bool,
     pub(crate) cycle_edge: Option<Node<'t>>,
+    /// The row of the class statement, to tell classes of one name apart.
+    pub(crate) row: usize,
 }
 
 #[derive(Clone)]
@@ -74,7 +76,7 @@ pub(crate) fn needs_slots(cls: Node, src: &[u8], imports: &HashMap<String, Strin
         for stmt in named_children(body) {
             if stmt.kind() == "expression_statement" {
                 if let Some(a) = stmt.named_child(0).filter(|a| a.kind() == "assignment") {
-                    if field(a, "left").is_some_and(|l| l.kind() == "identifier" && txt(l, src) == "__slots__") {
+                    if assign_targets(a).0.iter().any(|l| l.kind() == "identifier" && txt(*l, src) == "__slots__") {
                         return false;
                     }
                 }
@@ -114,7 +116,7 @@ pub(crate) fn target_names(n: Node, src: &[u8], names: &mut HashSet<String>) {
     if n.kind() == "identifier" {
         names.insert(txt(n, src).to_string());
     } else if ["pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern",
-               "as_pattern_target", "tuple", "list"].contains(&n.kind()) {
+               "as_pattern_target", "tuple", "list", "expression_list"].contains(&n.kind()) {
         for c in named_children(n) { target_names(c, src, names); }
     }
 }
@@ -212,6 +214,7 @@ pub(crate) fn index_with_imports<'t>(root: Node<'t>, src: &[u8], mut imports: Ha
                 classes.insert(txt(name, src).to_string(), ClassInfo {
                     needs_slots: needs_slots(n, src, &imports),
                     cycle_edge: cycle_edge(n, src),
+                    row: n.start_position().row,
                 });
             }
         }

@@ -4,4 +4,4 @@ For every change to application code, tests, scripts, build or packaging files, 
 
 Treat source code as the authority for implemented behavior. Preserve unrelated user changes in the working tree.
 
-For feature work, use [MEMORY.md](MEMORY.md) as a short index and [docs/feature-map.md](docs/feature-map.md) for implementation details. Keep the feature map as the single detailed source of truth; do not copy its diagrams or tables into memory.
+For feature work, start with [docs/feature-map.md](docs/feature-map.md). Keep it as the single detailed source of truth; do not copy its diagrams or tables elsewhere. Its **Planned, incomplete or unused capabilities** section is not implemented behavior.

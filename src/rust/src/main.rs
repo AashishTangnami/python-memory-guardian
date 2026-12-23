@@ -5,6 +5,7 @@
 //! interpreter facts come from probe.py in that folder, run by the VS Code client against the user's
 //! configured interpreter and passed in initializationOptions.profile.
 mod analyze;
+mod fstring;
 mod index;
 mod list_once;
 mod lsp;
@@ -12,6 +13,7 @@ mod messages;
 mod module_growth;
 mod policy;
 mod positions;
+mod sql;
 mod syntax;
 mod tables;
 mod threads;

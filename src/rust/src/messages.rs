@@ -65,7 +65,9 @@ pub(crate) fn render(key: &str, facts: &Facts, local: &[(&str, String)]) -> Stri
     for (k, v) in local {
         vals.insert((*k).to_string(), v.clone());
     }
-    let m = &msgs[key];
+    let entry = &msgs[key];
+    // The part of the entry that the finding's `variant` names, if it has one.
+    let m = vals.get("variant").map(|v| &entry[v.as_str()]).filter(|v| v.is_object()).unwrap_or(entry);
     if let Some(sized) = m["sized"].as_str() {
         if placeholders(sized).iter().all(|p| vals.contains_key(p)) {
             return fill(sized, &vals);

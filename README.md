@@ -30,7 +30,7 @@ Both use the same rules, the same project policy file and the same profiler. The
 - Find out if a change to the code decreased the time or the memory.
 - See which static warnings have a cost in your real program.
 
-> **Note:** PMG works on Linux, macOS and Windows, and in Dev Containers, Codespaces, Docker, WSL and Remote-SSH. It supports CPython 3.9 to 3.14. See the [limits](docs/07-technical-design.md#10-limits).
+> **Note:** PMG works on Linux, macOS and Windows, and in Dev Containers, Codespaces, Docker, WSL and Remote-SSH. It supports CPython 3.9 to 3.14. See the [limits](docs/technical-document.md#limits).
 
 ## Get started
 
@@ -60,23 +60,21 @@ pmg profile app.py               # run a script under the profiler; ends with a 
 pmg report --open                # that run as the full report in your browser
 ```
 
-The [project policy guide](docs/08-project-policy.md#check-from-the-command-line) has the options, a CI job and the pre-commit hook. The [profiler command line](docs/reference/cli.md) has the options of `pmg profile` and of `pmg report`. The report in the browser is the report of the extension, as one HTML file that you can keep or send.
+The [project policy guide](docs/08-project-policy.md#check-from-the-command-line) has the options, a CI job and the pre-commit hook. The [profiler command line](docs/user-guide.md#4-profiler-command-line) has the options of `pmg profile` and of `pmg report`. The report in the browser is the report of the extension, as one HTML file that you can keep or send.
 
 ### In VS Code
 
-You need VS Code 1.82 or later and Python 3.9 or later. Install the extension, open your project folder, and open a `.py` file: warnings show while you type. To measure your program, click the **pulse icon** in the editor title bar. The [quick start](docs/01-quickstart.md) gives the steps.
+You need VS Code 1.82 or later and Python 3.9 or later. Install the extension, open your project folder, and open a `.py` file: warnings show while you type. To measure your program, click the **pulse icon** in the editor title bar. The [quick start](docs/user-guide.md#1-quick-start) gives the steps.
 
 ## Documentation
 
 | Section | Pages |
 |---|---|
-| **Getting started** | [The command line](#on-the-command-line) · [Quick start in VS Code](docs/01-quickstart.md) |
-| **How to use PMG** | [Project policy](docs/08-project-policy.md): rule levels, your own rules, `pmg check` in a terminal, a CI job and a pre-commit hook · [Using the extension](docs/02-using-the-extension.md): the report, labels, Compare tab, run summary, settings · [Container and remote setup](docs/03-container-setup.md) |
-| **Concepts** | [Technical description](docs/07-technical-design.md): how PMG measures time and memory, its cost, and its limits |
-| **Reference** | [Rules](docs/06-rules.md) · [Profiler command line](docs/reference/cli.md) · [Profile format](docs/reference/profile-format.md) · [Summary schema](docs/pmg-summary.schema.json) |
-| **Project information** | [Changelog](CHANGELOG.md) · [Developer setup](docs/04-developer-setup.md) · [Build, install and release](docs/05-build-and-release.md) · [Feature map](docs/feature-map.md) · [License](LICENSE) |
-
-[docs/00-guides.md](docs/00-guides.md) lists all pages.
+| **Getting started** | [The command line](#on-the-command-line) · [Quick start in VS Code](docs/user-guide.md#1-quick-start) |
+| **How to use PMG** | [User guide](docs/user-guide.md): the report, labels, Compare tab, settings, containers, the profiler command line, troubleshooting · [Project policy](docs/08-project-policy.md): rule levels, your own rules, `pmg check` in a terminal, a CI job and a pre-commit hook |
+| **How PMG works** | [Technical document](docs/technical-document.md): how PMG measures time and memory, its cost and limits, the profile format, development, tests and releases |
+| **Reference** | [Rules](docs/06-rules.md) · [Profile schema](docs/pmg-profile.schema.json) · [Summary schema](docs/pmg-summary.schema.json) |
+| **Project information** | [Changelog](CHANGELOG.md) · [Feature map](docs/feature-map.md) · [License](LICENSE) |
 
 ## Development
 
@@ -86,4 +84,4 @@ npm run vendor:python
 npm test
 ```
 
-See [developer setup](docs/04-developer-setup.md).
+See [Development](docs/technical-document.md#10-development) in the technical document.

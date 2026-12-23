@@ -25,6 +25,7 @@ class Finding:
     related: list[tuple[ast.AST, str]] = field(default_factory=list)
     subject: str | None = None
     text: str | None = None  # a declared policy rule carries its own message text
+    once: object = None  # findings of one code with the same value are reported one time
 
 
 @dataclass(frozen=True)

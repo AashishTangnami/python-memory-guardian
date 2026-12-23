@@ -151,7 +151,7 @@ pub(crate) fn module_growth(root: Node, src: &[u8], imports: &HashMap<String, St
                 start: value.start_position(), end: value.end_position(), key: "memory-swell.module-growth".into(),
                 sev: I, local: vec![("name", name.clone())],
                 related: vec![(site.start_position(), site.end_position(), format!("`{name}` grows here, in {func}()"))],
-                scope: scope_label(value, src), subject: Some(name), text: None,
+                scope: scope_label(value, src), subject: Some(name), text: None, once: None
             }
         })
         .collect()

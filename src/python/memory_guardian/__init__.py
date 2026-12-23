@@ -20,4 +20,4 @@ pmg_diagnostics.py stay beside this folder under their own names, in a checkout 
 # The one version of the Python side: the language server reports it, `pmg --version` prints it, and
 # the pip package takes its version from this line (pyproject.toml, [tool.hatch.version]).
 # Keep in step with package.json; tests/static/server_lifecycle_test.py fails when they differ.
-__version__ = "1.12.0"
+__version__ = "1.12.13"

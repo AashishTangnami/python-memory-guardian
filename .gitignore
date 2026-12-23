@@ -4,9 +4,13 @@ node_modules/
 /src/rust/target/
 /out/
 /dist/
+/build/
 /bin/
 *.tsbuildinfo
 *.vsix
+*.egg-info/
+*.egg
+*.tgz
 /python-memory-guardian-*-source.zip
 
 # Python environments and tool caches
@@ -15,6 +19,8 @@ venv/
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
+.ipynb_checkpoints/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
@@ -27,6 +33,7 @@ __pycache__/
 *.memray
 *.memray.[0-9]*
 *.events.jsonl
+*.prof
 /.validation/
 /tests/profiler/out/
 /examples/profiling-workloads/**/*_output/
@@ -43,8 +50,15 @@ __pycache__/
 !.env.example
 !.env.sample
 !.env.template
+.envrc
+.pypirc
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Editor, OS and local development files
+/.claude/
 **/.vscode/settings.json
 .vscode-test/
 .idea/
@@ -54,7 +68,9 @@ Desktop.ini
 *.swp
 *.swo
 *~
-npm-debug.log*
+*.log
+*.orig
+*.rej
 
 # Local trials, notes and architecture snapshots
 /example_docker_file/
@@ -62,3 +78,17 @@ npm-debug.log*
 /docs/todo.md
 /images/*
 !/images/icon.png
+
+# Not published yet: the PyPI upload workflow stays on the maintainer's computer until the first release.
+# Then remove this line and add the file again.
+/.github/workflows/publish-python.yml
+
+# Not needed to build, test or use PMG: kept on the maintainer's computer only.
+/MEMORY.md
+/docs/performance-rules-plan.md
+/docs/service-profiling-plan.md
+/requirements-dev.txt
+/Dockerfile
+/docker-compose.yml
+/.dockerignore
+/scripts/ci/*.sh

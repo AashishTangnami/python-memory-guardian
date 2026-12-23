@@ -1,5 +1,6 @@
 """Drive both language servers over stdio LSP and require identical diagnostics."""
 import ast, json, os, subprocess, sys, threading
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -354,6 +355,40 @@ def policy_checks(names, facts):
     return failures
 
 
+def long_function_checks(servers, prof):
+    """A function of thousands of statements is analysed in about a second. A rule that scans the whole
+    function again at each finding takes longer than the 30 s that `run` allows. Returns the number of
+    failures."""
+    count = 2000
+    loop = "    for x in rows:\n"
+    sources = {
+        "concat": "def f(rows):\n    s = ''\n" + loop + "        s += f'{x}'\n" * count,
+        "concat, many names": "def f(rows):\n" + "".join(
+            f"    s{i} = ''\n{loop}        s{i} += 'a'\n" for i in range(count)),
+        "list-copy": "def f(rows):\n" + "    for x in list(rows):\n        print(x)\n" * count,
+        "append": "def f(path):\n    out = []\n    for x in open(path):\n" + "        out.append((x,))\n" * count,
+        "fetchall": "def f(cur):\n" + "    cur.execute('select a from t')\n    rows = cur.fetchall()\n" * count,
+        "list-once": "def f(rows):\n" + "".join(
+            f"    r{i} = [x + 1 for x in rows]\n    for y in r{i}:\n        pass\n" for i in range(count // 8)),
+    }
+    def answer(job):
+        try:
+            return run(SERVERS[job[1]], prof, sources[job[0]])
+        except ServerDied:
+            return None
+    jobs = [(name, server) for name in sources for server in servers]
+    with ThreadPoolExecutor(4) as pool:
+        answers = dict(zip(jobs, pool.map(answer, jobs)))
+    failures = 0
+    for name in sources:
+        rows = [answers[name, server] for server in servers]
+        ok = all(rows) and all(r == rows[0] for r in rows)
+        failures += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  long function: {name}"
+              + ("" if ok else f" {[r if r is None else len(r) for r in rows]} diagnostics (None: no answer in 30 s)"))
+    return failures
+
+
 if __name__ == "__main__":
     sys.path.insert(0, os.path.join(ROOT, "src", "python"))
     from memory_guardian import probe
@@ -421,4 +456,5 @@ if __name__ == "__main__":
     except ServerDied as e:
         sys.exit(f"FAIL  shape: {e}")
     failures += policy_checks(servers, measured)
+    failures += long_function_checks(servers, measured)
     sys.exit(1 if failures else 0)

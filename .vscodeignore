@@ -33,7 +33,7 @@
 !src/python/libs/**/*.py
 !src/python/libs/*.dist-info/**
 
-# The Rust server, present only in a platform-specific package (see docs/05-build-and-release.md).
+# The Rust server, present only in a platform-specific package (see docs/technical-document.md).
 !bin/guardian-server
 !bin/guardian-server.exe
 

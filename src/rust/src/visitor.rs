@@ -9,6 +9,7 @@ use crate::index::*;
 use crate::messages::*;
 use crate::policy::{Declared, Level, Policy};
 use crate::positions::*;
+use crate::sql::bounded_fetch;
 use crate::syntax::*;
 use crate::tables::*;
 use crate::threads::*;
@@ -51,6 +52,8 @@ pub(crate) struct Finding {
     pub(crate) subject: Option<String>,
     /// The message of a declared rule; built-in codes render theirs from messages.json.
     pub(crate) text: Option<String>,
+    /// Findings of one code with the same value are reported one time.
+    pub(crate) once: Option<String>,
 }
 
 #[derive(Clone)]
@@ -72,6 +75,7 @@ pub(crate) struct Visitor<'t, 's> {
     pub(crate) loop_depth: usize,
     pub(crate) async_stack: Vec<bool>,
     pub(crate) reported_cycles: HashSet<String>,
+    pub(crate) cache: Cache<'t>,
     pub(crate) str_names: HashSet<String>,
     pub(crate) list_names: HashSet<String>,
     pub(crate) executors: HashSet<String>,
@@ -115,7 +119,7 @@ impl<'t, 's> Visitor<'t, 's> {
              local: Vec<(&'static str, String)>, subject: Option<String>) {
         let scope = scope_label(n, self.src);
         self.out.push(Finding { start: n.start_position(), end: n.end_position(), key: key.into(), sev, local,
-            related: vec![], scope, subject, text: None });
+            related: vec![], scope, subject, text: None, once: None });
     }
 
     /// A finding of a rule that the project policy declares, on the callee expression `f`. `default` is
@@ -129,7 +133,7 @@ impl<'t, 's> Visitor<'t, 's> {
         });
         self.out.push(Finding { start: f.start_position(), end: f.end_position(), key: key.into(), sev,
             local: vec![], related: vec![], scope: scope_label(f, self.src), subject: None,
-            text: Some(policy_text("head").replace("{id}", &rule.id) + &body) });
+            text: Some(policy_text("head").replace("{id}", &rule.id) + &body), once: None });
     }
 
     /// Rules declared by the project policy (= rules/visitor.py `_check_declared`): calls that are not
@@ -222,7 +226,7 @@ impl<'t, 's> Visitor<'t, 's> {
                     let list_call = it.kind() == "call"
                         && callee(it).is_some_and(|f| f.kind() == "identifier" && txt(f, src) == "list")
                         && !call_args(it).0.is_empty();
-                    if list_call {
+                    if list_call && !self.needs_copy(n, call_args(it).0[0]) {
                         self.add_s(it, "memory-swell.list-copy", W, vec![("call", "list(...)".into())], loop_var);
                     } else if it.kind() == "list_comprehension" {
                         self.add_s(it, "memory-swell.list-copy", W, vec![("call", "a list comprehension".into())], loop_var);
@@ -233,6 +237,7 @@ impl<'t, 's> Visitor<'t, 's> {
                         self.visit(c);
                     }
                 }
+                if let Some(left) = field(n, "left") { self.forget_lists(left); }
                 self.loop_body(n);
             }
             "while_statement" => {
@@ -243,7 +248,12 @@ impl<'t, 's> Visitor<'t, 's> {
             }
             k if COMPREHENSIONS.contains(&k) => {
                 self.loop_depth += 1;
+                let outside = self.list_names.clone();
+                for clause in named_children(n).into_iter().filter(|c| c.kind() == "for_in_clause") {
+                    if let Some(left) = field(clause, "left") { self.forget_lists(left); }
+                }
                 self.children(n);
+                self.list_names = outside;
                 self.loop_depth -= 1;
             }
             "assignment" if field(n, "type").is_some() => {
@@ -253,11 +263,21 @@ impl<'t, 's> Visitor<'t, 's> {
                 for f in ["left", "type", "right"] {
                     if let Some(c) = field(n, f) { self.visit(c); }
                 }
+                if let Some(left) = field(n, "left").filter(|_| field(n, "right").is_some_and(|r| !is_listish(r, src))) {
+                    self.forget_lists(left);
+                }
             }
             "assignment" => {
-                if let Some(r) = field(n, "right") { self.visit(r); }
-                if let (Some(l), Some(r), None) = (field(n, "left"), field(n, "right"), field(n, "type")) {
-                    if l.kind() == "identifier" {
+                // `a = b = value` nests to the right in this tree; ast has one Assign with the targets
+                // `a` and `b`. The value runs once, then each target takes it, from the left.
+                let (mut targets, mut value) = (Vec::new(), Some(n));
+                while let Some(a) = value.filter(|v| v.kind() == "assignment") {
+                    targets.extend(field(a, "left"));
+                    value = field(a, "right");
+                }
+                if let Some(r) = value { self.visit(r); }
+                for l in targets {
+                    if let Some(r) = value.filter(|_| l.kind() == "identifier") {
                         let name = txt(l, src).to_string();
                         if is_strish(r, src) { self.str_names.insert(name.clone()); } else { self.str_names.remove(&name); }
                         if is_listish(r, src) { self.list_names.insert(name.clone()); } else { self.list_names.remove(&name); }
@@ -272,9 +292,17 @@ impl<'t, 's> Visitor<'t, 's> {
                         self.idx.imports.insert(name.clone(), "<local>".into());
                         self.idx.functions.remove(&name);
                         self.idx.classes.remove(&name);
+                    } else {
+                        self.forget_lists(l);
                     }
+                    self.visit(l);
                 }
-                if let Some(l) = field(n, "left") { self.visit(l); }
+            }
+            "named_expression" => {
+                self.children(n);
+                if let Some(name) = field(n, "name").filter(|_| field(n, "value").is_some_and(|v| !is_listish(v, src))) {
+                    self.list_names.remove(txt(name, src));
+                }
             }
             "with_item" => {
                 if let Some(v) = field(n, "value").filter(|v| v.kind() == "as_pattern") {
@@ -287,6 +315,9 @@ impl<'t, 's> Visitor<'t, 's> {
                     }
                 }
                 self.children(n);
+                if let Some(value) = field(n, "value").filter(|v| v.kind() == "as_pattern") {
+                    if let Some(alias) = field(value, "alias") { self.forget_lists(alias); }
+                }
             }
             "except_clause" => {
                 self.check_stored_exception(n);
@@ -297,9 +328,16 @@ impl<'t, 's> Visitor<'t, 's> {
                 if self.loop_depth > 0 && plus {
                     let l = field(n, "left");
                     let named_str = l.is_some_and(|l| l.kind() == "identifier" && self.str_names.contains(txt(l, src)));
-                    if named_str || field(n, "right").is_some_and(|r| is_strish(r, src)) {
+                    if (named_str || field(n, "right").is_some_and(|r| is_strish(r, src))) && !fresh_each_pass(n, src) {
                         let subj = l.and_then(|l| dotted(l, src));
-                        self.add_s(n, "text-inflation.concat", W, vec![], subj);
+                        let group = accumulation(n, src);
+                        let (level, local) = if appends_in_place(n, src, &mut self.cache) {
+                            (I, vec![("variant", "local".to_string())])
+                        } else {
+                            (W, vec![])
+                        };
+                        self.add_s(n, "text-inflation.concat", level, local, subj);
+                        if let Some(finding) = self.out.last_mut() { finding.once = group; }
                     }
                 }
                 self.children(n);
@@ -311,7 +349,9 @@ impl<'t, 's> Visitor<'t, 's> {
                         if k.kind() == "in" || k.kind() == "not in" {
                             if let Some(r) = kids[i + 1..].iter().find(|x| x.is_named() && x.kind() != "comment") {
                                 let r = unwrap(*r);
-                                if r.kind() == "identifier" && self.list_names.contains(txt(r, src)) {
+                                if r.kind() == "identifier" && self.list_names.contains(txt(r, src))
+                                    && !self.short_constant_list(n, txt(r, src))
+                                {
                                     let name = txt(r, src).to_string();
                                     self.add_s(n, "single-thread-stall.list-membership", W,
                                                vec![("name", name.clone())], Some(name));
@@ -329,6 +369,32 @@ impl<'t, 's> Visitor<'t, 's> {
             }
             _ => self.children(n),
         }
+    }
+
+    /// (= rules/visitor.py `_short_constant_list`)
+    fn short_constant_list(&mut self, used: Node<'t>, name: &str) -> bool {
+        let src = self.src;
+        let mut scope = used;
+        while let Some(up) = outer(scope) {
+            scope = up;
+            if scope.kind() == "function_definition"
+                && self.cache.bound.entry(scope.id()).or_insert_with(|| bound_names(scope, src)).contains(name)
+            {
+                break;
+            }
+        }
+        // One walk for each scope, whatever is asked of it.
+        self.cache.short_lists.entry(scope.id()).or_insert_with(|| short_lists(scope, src)).contains(name)
+    }
+
+    /// A loop, `with` or unpacking that binds a name again: it need not be a list any more.
+    fn forget_lists(&mut self, target: Node) {
+        let src = self.src;
+        for_each_node(target, |n| {
+            if n.kind() == "identifier" && is_binding(n) {
+                self.list_names.remove(txt(n, src));
+            }
+        });
     }
 
     fn loop_body(&mut self, n: Node<'t>) {
@@ -434,6 +500,105 @@ impl<'t, 's> Visitor<'t, 's> {
         self.add_s(n, "memory-swell.unbounded-cache", I, vec![], subject);
     }
 
+    /// Whether `for ... in list(source)` needs its copy (= rules/visitor.py `_needs_copy`).
+    fn needs_copy(&mut self, lp: Node, source: Node) -> bool {
+        let src = self.src;
+        let (mut source, mut indirect, mut subscripted) = (unwrap(source), false, false);
+        loop {
+            let call = (source.kind() == "call").then(|| callee(source)).flatten().map(unwrap);
+            let next = match (source.kind(), call) {
+                ("subscript", _) => {
+                    subscripted = true;
+                    field(source, "value")
+                }
+                (_, Some(f)) if f.kind() == "attribute" => {
+                    indirect |= !VIEW_METHODS.contains(&attr_name(f, src));
+                    field(f, "object")
+                }
+                (_, Some(f)) if f.kind() == "identifier" => {
+                    let (name, args) = (txt(f, src), call_args(source).0);
+                    if NAMESPACE_CALLS.contains(&name) {
+                        return true;
+                    }
+                    if ITERATOR_WRAPPERS.contains(&name) {
+                        args.first().copied()
+                    } else if name == "filter" && args.len() == 2 {
+                        args.get(1).copied()
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            let Some(next) = next else { break };
+            source = unwrap(next);
+        }
+        // Not a collection that exists already, such as `list(read_rows())`.
+        let Some(name) = dotted(source, src) else { return false };
+        if indirect && self.idx.imports.get(&name).is_some_and(|q| q != "<local>") {
+            return false;
+        }
+        let is_it = |n: Node| dotted(n, src).as_ref() == Some(&name);
+        // For `list(graph[n])`, a change of `graph[n]` counts too.
+        let changed = |mut target: Node| {
+            while subscripted && unwrap(target).kind() == "subscript" {
+                let Some(value) = field(unwrap(target), "value") else { break };
+                target = value;
+            }
+            is_it(target)
+        };
+        let (mut needed, mut calls) = (false, false);
+        let Some(body) = field(lp, "body") else { return false };
+        for_each_node(body, |n| match n.kind() {
+            "await" | "yield" => needed |= !indirect,
+            "for_statement" | "with_statement" if n.child(0).is_some_and(|c| c.kind() == "async") => {
+                needed |= !indirect;
+            }
+            "call" => {
+                let f = callee(n).map(unwrap);
+                if let Some(f) = f.filter(|f| f.kind() == "attribute") {
+                    let method = attr_name(f, src);
+                    needed |= field(f, "object").is_some_and(changed)
+                        && (SNAPSHOT_MUTATORS.contains(&method)
+                            || MUTATOR_PREFIXES.iter().any(|p| method.starts_with(p)));
+                }
+                let pure = f.is_some_and(|f| f.kind() == "identifier" && PURE_BUILTINS.contains(&txt(f, src)));
+                if !indirect && !pure {
+                    calls = true;
+                    let (args, kws) = call_args(n);
+                    needed |= args.into_iter().any(is_it)
+                        || kws.into_iter().filter_map(|k| field(k, "value")).any(is_it);
+                }
+            }
+            "assignment" | "augmented_assignment" | "delete_statement" => {
+                let targets = match n.kind() {
+                    "delete_statement" => named_children(n),
+                    _ => field(n, "left").into_iter().collect(),
+                };
+                needed |= n.kind() == "augmented_assignment" && targets.iter().any(|t| is_it(*t));
+                for target in targets {
+                    for_each_node(target, |t| {
+                        needed |= t.kind() == "subscript" && field(t, "value").is_some_and(changed);
+                    });
+                }
+            }
+            _ => {}
+        });
+        if needed || !calls {
+            return needed;
+        }
+        let mut scope = outer(lp);
+        while let Some(s) = scope.filter(|s| s.kind() != "function_definition") {
+            scope = outer(s);
+        }
+        let Some(scope) = scope.filter(|s| source.kind() == "identifier"
+            && self.cache.bound.entry(s.id()).or_insert_with(|| bound_names(*s, src)).contains(&name))
+        else {
+            return true;
+        };
+        self.cache.nested.entry(scope.id()).or_insert_with(|| nested_names(scope, src)).0.contains(&name)
+    }
+
     fn visit_call(&mut self, n: Node<'t>) {
         let src = self.src;
         let Some(f) = callee(n) else { return };
@@ -482,7 +647,7 @@ impl<'t, 's> Visitor<'t, 's> {
             }
             if let Some(an) = field(f, "attribute") {
                 let recv = field(f, "object").and_then(|o| dotted(o, src));
-                if a == "fetchall" {
+                if a == "fetchall" && !bounded_fetch(n, src, &self.idx.imports, &mut self.cache.queries) {
                     self.add_s(an, "heap-inflation", W, vec![], recv.clone());
                 }
                 if a == "readlines" && args.is_empty() {
@@ -506,7 +671,9 @@ impl<'t, 's> Visitor<'t, 's> {
                 let container = matches!(arg.kind(), "dictionary" | "tuple" | "list")
                     || (arg.kind() == "call"
                         && callee(arg).is_some_and(|x| x.kind() == "identifier" && txt(x, src) == "dict"));
-                if container {
+                if container
+                    && field(f, "object").is_some_and(|o| in_stream_loop(n, o, src, &self.idx.imports, &mut self.cache))
+                {
                     let subj = field(f, "object").and_then(|o| dotted(o, src));
                     self.add_s(arg, "ram-fragmentation.append", W, vec![], subj);
                 }
@@ -550,20 +717,23 @@ impl<'t, 's> Visitor<'t, 's> {
                 if self.loop_depth > 0 {
                     if info.needs_slots {
                         self.add_s(f, "ram-fragmentation.no-slots", I, vec![("name", name.clone())], Some(name.clone()));
+                        if let Some(finding) = self.out.last_mut() {
+                            finding.once = Some(info.row.to_string());
+                        }
                     }
                     if let Some(edge) = info.cycle_edge {
                         let (es, ee) = (edge.start_position(), edge.end_position());
                         self.out.push(Finding {
                             start: f.start_position(), end: f.end_position(), key: "cyclic-reference".into(), sev: I,
                             local: vec![], related: vec![(es, ee, format!("Cycle edge created here in class {name}"))],
-                            scope: scope_label(f, src), subject: Some(name.clone()), text: None,
+                            scope: scope_label(f, src), subject: Some(name.clone()), text: None, once: None,
                         });
                         if self.reported_cycles.insert(name.clone()) {
                             self.out.push(Finding {
                                 start: es, end: ee, key: "cyclic-reference".into(), sev: I, local: vec![],
                                 related: vec![(f.start_position(), f.end_position(),
                                     format!("{name} is instantiated inside a loop here"))],
-                                scope: scope_label(edge, src), subject: Some(name.clone()), text: None,
+                                scope: scope_label(edge, src), subject: Some(name.clone()), text: None, once: None,
                             });
                         }
                     }
@@ -695,8 +865,171 @@ impl<'t, 's> Visitor<'t, 's> {
                 key: "single-thread-stall.cpu-thread".into(), sev: I, local: vec![("func", name.clone())],
                 related: vec![(lp.start_position(), lp.end_position(),
                     format!("{name}() iterates its input in Python here"))],
-                scope: scope_label(target, self.src), subject: Some(name.clone()), text: None,
+                scope: scope_label(target, self.src), subject: Some(name.clone()), text: None, once: None,
             });
         }
     }
+}
+
+/// The names that are assigned a short list of constants in `scope` and used for nothing but reading:
+/// any other use might add to the list, or hand it to something that does (= rules/visitor.py
+/// `_find_short_lists`).
+fn short_lists(scope: Node, src: &[u8]) -> HashSet<String> {
+    let (mut assigned, mut others) = (HashSet::new(), HashSet::new());
+    for_each_node(scope, |n| {
+        if n.kind() != "identifier" || !is_variable(n) || !is_name_node(n) {
+            return;
+        }
+        let name = txt(n, src).to_string();
+        if is_written(n) {
+            let value = outer(n)
+                .filter(|p| p.kind() == "assignment" && same(field(*p, "left"), n))
+                .filter(|p| !outer(*p).is_some_and(|o| o.kind() == "assignment"))
+                .and_then(|p| field(p, "right"));
+            if value.is_some_and(|v| is_short_list(v, src)) {
+                assigned.insert(name);
+            } else {
+                others.insert(name);
+            }
+        } else if !only_read(n, src) {
+            others.insert(name);
+        }
+    });
+    assigned.retain(|name| !others.contains(name));
+    assigned
+}
+
+/// Whether `n` is assigned to or deleted here, also as part of an unpacking.
+fn is_written(n: Node) -> bool {
+    let mut cur = n;
+    while let Some(p) = outer(cur) {
+        match p.kind() {
+            "pattern_list" | "tuple_pattern" | "list_pattern" | "list_splat_pattern" | "tuple" | "list"
+            | "expression_list" => cur = p,
+            "delete_statement" => return true,
+            "assignment" | "augmented_assignment" | "for_statement" | "for_in_clause" => {
+                return same(field(p, "left"), cur);
+            }
+            "named_expression" => return same(field(p, "name"), cur),
+            "as_pattern_target" => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn only_read(n: Node, src: &[u8]) -> bool {
+    let Some(p) = outer(n) else { return false };
+    match p.kind() {
+        "comparison_operator" => {
+            // The operator before this operand.
+            let mut cursor = p.walk();
+            let mut operator = "";
+            for child in p.children(&mut cursor).filter(|c| c.kind() != "comment") {
+                if same(Some(unwrap(child)), n) {
+                    break;
+                }
+                if !child.is_named() {
+                    operator = child.kind();
+                }
+            }
+            matches!(operator, "in" | "not in")
+        }
+        "for_statement" | "for_in_clause" => same(field(p, "right"), n),
+        "subscript" => same(field(p, "value"), n) && !is_written(p),
+        "argument_list" => outer(p).filter(|c| c.kind() == "call").and_then(callee).map(unwrap)
+            .is_some_and(|f| f.kind() == "identifier"
+                && (PURE_BUILTINS.contains(&txt(f, src)) || ITERATOR_WRAPPERS.contains(&txt(f, src)))),
+        _ => false,
+    }
+}
+
+/// A list display of one to `SHORT_LIST` constants, as `ast.Constant` sees them (no f-string).
+fn is_short_list(value: Node, src: &[u8]) -> bool {
+    let value = unwrap(value);
+    let constant = |n: Node| match n.kind() {
+        "integer" | "float" | "true" | "false" | "none" | "ellipsis" => true,
+        "string" | "concatenated_string" => {
+            let mut formatted = false;
+            for_each_node(n, |x| {
+                formatted |= x.kind() == "string_start" && txt(x, src).contains(['f', 'F', 't', 'T']);
+            });
+            !formatted
+        }
+        _ => false,
+    };
+    let items: Vec<Node> = named_children(value).into_iter().filter(|c| c.kind() != "comment").map(unwrap).collect();
+    value.kind() == "list" && !items.is_empty() && items.len() <= SHORT_LIST && items.into_iter().all(constant)
+}
+
+/// The string that `n` adds to and the outermost loop around it (= rules/visitor.py `_accumulation`).
+fn accumulation(n: Node, src: &[u8]) -> Option<String> {
+    let name = field(n, "left").and_then(|l| dotted(l, src))?;
+    let (mut loop_node, mut parent) = (None, outer(n));
+    while let Some(p) = parent.filter(|p| !matches!(p.kind(), "function_definition" | "class_definition")) {
+        if matches!(p.kind(), "for_statement" | "while_statement") {
+            loop_node = Some(p);
+        }
+        parent = outer(p);
+    }
+    let start = loop_node?.start_position();
+    Some(format!("{}:{}:{name}", start.row, start.column))
+}
+
+/// (= rules/visitor.py `_appends_in_place`)
+fn appends_in_place(n: Node, src: &[u8], cache: &mut Cache) -> bool {
+    let Some(target) = field(n, "left").filter(|l| l.kind() == "identifier") else { return false };
+    let name = txt(target, src);
+    let (mut loop_node, mut scope) = (None, outer(n));
+    while let Some(s) = scope.filter(|s| !matches!(s.kind(), "function_definition" | "class_definition" | "module")) {
+        if matches!(s.kind(), "for_statement" | "while_statement") {
+            loop_node = Some(s);
+        }
+        scope = outer(s);
+    }
+    let (Some(loop_node), Some(scope)) = (loop_node, scope) else { return false };
+    if scope.kind() != "function_definition"
+        || !cache.bound.entry(scope.id()).or_insert_with(|| bound_names(scope, src)).contains(name)
+    {
+        return false;
+    }
+    !cache.nested.entry(scope.id()).or_insert_with(|| nested_names(scope, src)).1.contains(name)
+        && !cache.kept.entry(loop_node.id()).or_insert_with(|| kept_names(loop_node, src)).contains(name)
+}
+
+/// The names whose value something in `loop` may keep a reference to (= rules/visitor.py `_kept_names`).
+fn kept_names(l: Node, src: &[u8]) -> HashSet<String> {
+    let mut kept = HashSet::new();
+    for_each_node(l, |x| {
+        if x.kind() == "identifier" && is_variable(x) && is_name_node(x) && !is_written(x) && !looked_at(x, src) {
+            kept.insert(txt(x, src).to_string());
+        }
+    });
+    kept
+}
+
+/// A use of a string that keeps no reference to it (= rules/visitor.py `_looked_at`).
+fn looked_at(n: Node, src: &[u8]) -> bool {
+    let Some(mut p) = outer(n) else { return false };
+    // `s += s` reads the string that it extends.
+    if p.kind() == "augmented_assignment" && field(p, "left").is_some_and(|l| txt(l, src) == txt(n, src)) {
+        return false;
+    }
+    match p.kind() {
+        "comparison_operator" | "binary_operator" | "augmented_assignment" | "return_statement" | "interpolation"
+        | "attribute" | "not_operator" => return true,
+        "subscript" => return same(field(p, "value"), n),
+        "argument_list" => {
+            return outer(p).filter(|c| c.kind() == "call").and_then(callee).map(unwrap)
+                .is_some_and(|f| f.kind() == "identifier" && PURE_BUILTINS.contains(&txt(f, src)));
+        }
+        _ => {}
+    }
+    let mut node = n;
+    while p.kind() == "boolean_operator" {
+        node = p;
+        let Some(up) = outer(p) else { return false };
+        p = up;
+    }
+    matches!(p.kind(), "if_statement" | "elif_clause" | "while_statement") && same(field(p, "condition"), node)
 }

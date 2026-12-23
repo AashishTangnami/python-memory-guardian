@@ -15,7 +15,7 @@ builds from src/typescript/report, with the profile put into it. The page comput
 that profile in the browser and loads nothing from a network. A location in your code is shown as
 text to open in your editor, and only for a file that is still the text that was profiled.
 
-The summary reads the documented fields of the profile (docs/reference/profile-format.md) and nothing
+The summary reads the documented fields of the profile (docs/technical-document.md) and nothing
 else. A value that the profile does not hold is left out, never shown as zero.
 
 Exit status: 0; 2 when the profile cannot be read or is not a profile, and for a usage error.

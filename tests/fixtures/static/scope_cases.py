@@ -82,7 +82,7 @@ class Methods:
                 pass
 
 
-for i in range(3):
+for i in sys.stdin:
     def defined_in_loop():
         rows = []
         rows.append({"i": 1})
@@ -90,7 +90,7 @@ for i in range(3):
         label += "x"
 
     class ClassBodyRunsInLoop:
-        rows = []
+        kind = "row"
         rows.append({"i": i})  # expect: ram-fragmentation.append
 
         def method_is_deferred(self):
@@ -169,3 +169,50 @@ def comprehension_does_not_bind_enclosing_scope():
         for i in range(3):
             if i in values:  # expect: single-thread-stall.list-membership
                 pass
+
+
+def deleted_after_an_item(holder, table, key):
+    try:
+        table[key] = 1
+    except KeyError as error:
+        del table[key], error
+        holder.error = error
+
+
+def default_deleted_after_an_item(table, key, items=[]):
+    items.append(key)
+    del table[key], items
+
+
+def splat_parameters_are_other_names(rows):
+    items = [1, 2]
+    for row in list(items):  # expect: memory-swell.list-copy
+        rows.append(row)
+
+    def by_name(**items: int):
+        return 1
+
+    def by_position(*items):
+        return 1
+    return by_name, by_position
+
+
+def imported_name_is_another_name(rows):
+    items = [1, 2]
+    for row in list(items):  # expect: memory-swell.list-copy
+        rows.append(row)
+
+    def load():
+        from package import items as loaded
+        return loaded
+    return load
+
+
+def use_in_a_nested_function_needs_the_copy(rows):
+    items = [1, 2]
+    for row in list(items):
+        rows.append(row)
+
+    def later():
+        return items
+    return later

@@ -55,7 +55,7 @@ def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Polic
     v.out.extend(_module_growth(tree, v.idx.imports, v.parents))
     scopes = _scopes(tree)
 
-    diags, seen = [], set()
+    diags, seen, once = [], set(), {}     # once: index in diags -> (code, group)
     for fd in v.out:
         rng = _range(lines, fd.node, fd.span)
         key = (rng.start.line, rng.start.character, fd.key)
@@ -80,6 +80,8 @@ def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Polic
         start = (fd.span[0], fd.span[1]) if fd.span else (fd.node.lineno, fd.node.col_offset)
         head = prefix(scope_label(scopes, start), fd.subject)
         strength, fix_safety = RULE_TRAITS.get(fd.key, DEFAULT_TRAITS)
+        if fd.once is not None:
+            once[len(diags)] = (fd.key, fd.once)
         diags.append(Diagnostic(
             range=rng, severity=severity, source=SOURCE, code=fd.key, related_information=related,
             message=head + (render(fd.key, facts, fd.local) if fd.text is None else fd.text) + rejected,
@@ -99,5 +101,18 @@ def _analyze(tree: ast.Module, source: str, uri: str, facts: dict, policy: Polic
                                "scope": scope_label(scopes, start), "subject": fd.subject},
                   "reproduction": {"source_uri": uri,
                                    "steps": ["Analyze the same source document with the saved interpreter probe facts."]}}))
-    diags.sort(key=lambda d: (d.range.start.line, d.range.start.character))
-    return diags
+    # By position, and then the first of each group that is reported once. It carries where the others
+    # are, so that the editor can show it at the one a profile measured as hot.
+    ordered = sorted(enumerate(diags), key=lambda row: (row[1].range.start.line, row[1].range.start.character))
+    reported, kept = {}, []
+    for i, diag in ordered:
+        if i in once:
+            if (first := reported.get(once[i])) is not None:
+                start, end = diag.range.start, diag.range.end
+                first.data.setdefault("other_sites", []).append(
+                    {"line": start.line, "character": start.character,
+                     "end_line": end.line, "end_character": end.character})
+                continue
+            reported[once[i]] = diag
+        kept.append(diag)
+    return kept

@@ -83,7 +83,7 @@ The search below the workspace folders stops at 200 files or after 5 seconds; th
 
 A group is the part of a code before its first dot: `memory-swell` names every `memory-swell.*` rule. An exact code wins over its group. A rule that the policy does not name keeps its [default level](06-rules.md#rules).
 
-A level that the policy sets is not changed by a profile. Without a policy, a profile [raises hot lines and lowers cold ones](02-using-the-extension.md#how-a-profile-changes-warnings); a finding whose level comes from the policy keeps that level, and still shows the measured evidence in its message.
+A level that the policy sets is not changed by a profile. Without a policy, a profile [raises hot lines and lowers cold ones](user-guide.md#how-a-profile-changes-warnings); a finding whose level comes from the policy keeps that level, and still shows the measured evidence in its message.
 
 ## Suppression comments
 
@@ -167,7 +167,7 @@ The editor shows findings for the files that are open. The check command runs th
 
 ### Get the command
 
-Install the [Python package](05-build-and-release.md#the-python-package), which gives the command `pmg`:
+Install the [Python package](technical-document.md#the-python-package), which gives the command `pmg`:
 
 ```bash
 pip install python-memory-guardian

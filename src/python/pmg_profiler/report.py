@@ -1,4 +1,4 @@
-"""Turn a finished session's measurements into the profile JSON (docs/reference/profile-format.md)."""
+"""Turn a finished session's measurements into the profile JSON (docs/technical-document.md)."""
 from __future__ import annotations
 
 from ._contract import SCHEMA

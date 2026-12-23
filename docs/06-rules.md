@@ -1,6 +1,6 @@
 # Static analysis rules
 
-Python Memory Guardian checks Python source as you type and reports memory, CPU, I/O and concurrency patterns that cost more than they appear to. This page lists every rule. For how the analysis works, see the [technical description](07-technical-design.md#4-static-analysis); for adding or changing a rule, see [developer setup](04-developer-setup.md#change-a-static-rule).
+Python Memory Guardian checks Python source as you type and reports memory, CPU, I/O and concurrency patterns that cost more than they appear to. This page lists every rule. For how the analysis works, see the [technical description](technical-document.md#2-static-analysis); for adding or changing a rule, see [developer setup](technical-document.md#change-a-static-rule).
 
 ## Reading a warning
 
@@ -12,7 +12,7 @@ Repo › `lookup` — ⚠️ Memory Swell: an unbounded cache …
 handler() — ⚠️ Single-Threaded Stall: time.sleep() blocks inside `async def` …
 ```
 
-A warning describes a likely cost or risk in one syntax pattern. It cannot know the input size, ownership across modules, or whether a growing collection is intentional. Profile a representative workload to see whether it costs anything in your program; a profile also raises or lowers its severity (see [using the extension](02-using-the-extension.md#how-a-profile-changes-warnings)).
+A warning describes a likely cost or risk in one syntax pattern. It cannot know the input size, ownership across modules, or whether a growing collection is intentional. Profile a representative workload to see whether it costs anything in your program; a profile also raises or lowers its severity (see [using the extension](user-guide.md#how-a-profile-changes-warnings)).
 
 To silence one finding, put `# memory-guardian: ignore` on its line:
 
@@ -30,17 +30,17 @@ The diagnostic code is the key in `src/python/memory_guardian/messages.json`. Bo
 
 | Code | Severity | Fires on |
 |---|---|---|
-| `heap-inflation` | Warning | `fetchall()` materializes remaining rows. Cursor iteration, `fetchone()` and bounded `fetchmany()` do not trigger it |
+| `heap-inflation` | Warning | `fetchall()` materializes remaining rows. Cursor iteration, `fetchone()` and bounded `fetchmany()` do not trigger it. Quiet when the text of the query shows that the result is small: it ends in `LIMIT`, selects only `count`/`min`/`max`/`sum`/`avg`/`total` without `GROUP BY`, or reads a schema (`PRAGMA`, `sqlite_master`, `information_schema`, `pg_catalog`). The query is the one in `execute(...).fetchall()`, or every `execute` on the same object before it or in a loop around it; a name counts when it has one value. It is reported when the object gets its value from something else, or is handed to another call after the query |
 | `pointer-chasing` | Warning | pandas loaders, `Series` or `DataFrame` with explicit `dtype=object`, `dtype="object"` or an object entry in a dtype mapping, however aliased. Imports, unknown input dtypes and explicit numeric dtypes do not trigger it |
 | `cyclic-reference` | Info | back-pointer classes instantiated in loops |
 | `gc-cycle-risk` | Info | class with a back reference and `__del__` |
-| `ram-fragmentation.append` | Warning | `rows.append({...})` / tuple / list per iteration |
-| `ram-fragmentation.no-slots` | Info | class without `__slots__` instantiated in a loop. Exceptions, Enums, NamedTuples, `dataclass(slots=True)`, and classes with explicit `setattr(self, ...)` or `self.__dict__` use are exempt |
-| `text-inflation.concat` | Warning | `s += "..."` on a str inside a loop (bytes excluded) |
+| `ram-fragmentation.append` | Warning | `rows.append({...})` / tuple / list per iteration of a loop whose items come from a stream: a file, `sys.stdin`, a CSV reader, a query result or cursor, `iterrows`/`itertuples`, or a `while` that reads one row at a time. A name ending in `cursor`, `cur` or `reader` counts as one. Loops over other collections are not reported, and neither is a list that is started again or cleared inside the stream loop, such as a batch |
+| `ram-fragmentation.no-slots` | Info | class without `__slots__` instantiated in a loop. Exceptions, Enums, NamedTuples, `dataclass(slots=True)`, and classes with explicit `setattr(self, ...)` or `self.__dict__` use are exempt. Reported once for each class, at the first use in the file that no comment silences; with a fresh profile the editor shows it at the [hottest use](user-guide.md#how-a-profile-changes-warnings) |
+| `text-inflation.concat` | Warning, or Info | `s += "..."` on a str inside a loop (bytes excluded). Info when `s` is a function's own local that no nested scope uses and nothing in the loop keeps a second reference to: CPython can then usually append in place. Attributes, items, globals, module level and closures are a warning, as each `+=` copies them. Quiet when `s` starts again on each pass: it is the loop variable or a part of it, or an earlier statement on the way to the `+=` assigns it a new value (an `if` counts when every branch assigns or leaves). Reported once for each string and outermost loop; with a fresh profile the editor shows it at the [hottest `+=`](user-guide.md#how-a-profile-changes-warnings) |
 | `text-inflation.whole-file` | Warning | `f.read().split()` / `.splitlines()`, `f.readlines()` |
 | `memory-swell.list-arg` | Warning | `sum/any/all/min/max([...])` |
-| `memory-swell.list-copy` | Warning | `for x in list(...)`, or over a list comprehension |
-| `memory-swell.list-once` | Info | `rows = list(gen())` or `rows = [...]`, then `rows` used once, only to iterate it: a `for` loop, a comprehension, `sum`/`any`/`all`/`min`/`max`/`iter`/`enumerate`/`zip`, or a function in the same file that only iterates that argument. Quiet when the list is used again, indexed, sliced, measured, rebound, or used inside a nested function |
+| `memory-swell.list-copy` | Warning | `for x in list(...)`, or over a list comprehension. Quiet when the loop needs the copy of a collection that exists, also one read through `[...]`, `.items()`, `enumerate` or `filter`: the loop changes it, passes it to a call, or yields or awaits, or the collection is shared (an attribute, a name from outside the function or one that a nested function uses) and the loop calls something other than `len`, `print`, `str` and the like. For a method result such as `list(graph.nodes())`, only a change of the object counts |
+| `memory-swell.list-once` | Info | `rows = list(gen())` or `rows = [...]`, then `rows` used once, only to iterate it: a `for` loop, a comprehension, `sum`/`any`/`all`/`min`/`max`/`iter`/`enumerate`/`zip`, or a function in the same file that only iterates that argument. Quiet when the list is used again, indexed, sliced, measured, rebound, or used inside a nested function. Also quiet when a generator would not work in its place: the use is outside the block that builds the list (`with`, `try`, a branch), it runs again (in a loop or a comprehension), the list awaits or starts work (`submit`, `create_task`), `all`/`any` would skip calls, or something it is built from changes before it has been read. Unless the list comes from its own source (`range`, a file, a CSV reader, a generator function of the file) and its element calls nothing, any other call, `await` or `yield` up to the end of the use counts as a possible change |
 | `memory-swell.method-cache` | Warning | `@cache` / `lru_cache(maxsize=None)` on a method |
 | `memory-swell.unbounded-cache` | Info | the same on a plain function, or the cache built by a call: `functools.cache(g)`, `lru_cache(maxsize=None)(g)`, `lru_cache(None)` (including `self.f = lru_cache(None)(self.m)`). A bounded `lru_cache`, `lru_cache(g)` and `lru_cache()` are fine; a `maxsize` held in a variable or a large literal is not checked |
 | `memory-swell.deepcopy-loop` | Warning | `copy.deepcopy(...)` inside a loop |
@@ -57,9 +57,9 @@ The diagnostic code is the key in `src/python/memory_guardian/messages.json`. Bo
 | `text-inflation.whole-object` | Info | `.readall()` (except `self.readall()`), and `["Body"].read()` on a boto3 object: the whole stored object in memory at once |
 | `task-retention.asyncio-task` | Warning | bare `asyncio.create_task(...)` whose result is discarded |
 | `frame-retention.stored-exception` | Info | inside `except ... as e`, the exception stored where it outlives the block: `obj.attr = e`, `obj[key] = e`, or `obj.append(e)` / `appendleft` / `add`, also as a direct element of a tuple or list (details below) |
-| `resource-leak.file-handle` | Warning | `open(...)`, `io.open(...)`, or `Path(...).open()` without a visible `with`, `close()`, or returned ownership |
+| `resource-leak.file-handle` | Warning | `open(...)`, `io.open(...)`, or `Path(...).open()` without a visible `with` or `close()`. Quiet when the handle leaves the code that opened it: returned, yielded, passed directly to a call (not as `stdin`, `stdout` or `stderr`, of which a child process gets its own copy), stored in an object or container, or given to a wrapper class (`TextIOWrapper(f)`, `closing(f)`) that is itself returned, stored or closed. A handle that a function such as `json.load(f)` only reads is still reported |
 | `single-thread-stall.async-blocking` | Warning | `time.sleep`, `requests.*`, `subprocess.*`, `urlopen` inside `async def` |
-| `single-thread-stall.list-membership` | Warning | `x in some_list` inside a loop |
+| `single-thread-stall.list-membership` | Warning | `x in some_list` inside a loop. Quiet for a list of at most 10 constants written in the code that is only read (`in`, a loop over it, an index, `len` and the like) |
 | `single-thread-stall.cpu-thread` | Info | CPU-bound function handed to a thread (below) |
 | `cpu-bound.pandas-iterrows` | Warning | `df.iterrows()`. `itertuples()` does not trigger it |
 | `cpu-bound.pandas-apply-rows` | Warning | `df.apply(f, axis=1)` or `axis="columns"`: a Python call per row. `apply` on columns does not trigger it |

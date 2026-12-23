@@ -1,4 +1,4 @@
-# The pip package: the static check, the profiler and the `pmg` command (docs/05-build-and-release.md,
+# The pip package: the static check, the profiler and the `pmg` command (docs/technical-document.md,
 # "The Python package"). Build it with `npm run build:python`. The VS Code extension does not use this
 # file: it ships the same sources from src/python (.vscodeignore).
 [build-system]
@@ -12,6 +12,7 @@ description = "Static checks and a profiler for Python code that uses too much m
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
+authors = [{ name = "Aashish Tangnami" }]
 keywords = ["python", "memory", "cpython", "performance", "profiler", "memory-leak", "static-analysis", "linter"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -20,6 +21,12 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: Implementation :: CPython",
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: System :: Monitoring",
@@ -106,4 +113,6 @@ select = ["E9", "F401", "F63", "F7", "F82"]
 "tests/fixtures/static/list_once_cases.py" = ["F821"]
 "tests/fixtures/static/static_semantics_cases.py" = ["F821"]
 "tests/fixtures/static/native_patterns.py" = ["F401"]
+"tests/fixtures/static/new_rules_cases.py" = ["F821"]
 "tests/fixtures/static/sample.py" = ["F401"]
+"tests/fixtures/static/scope_cases.py" = ["F821"]

@@ -35,7 +35,11 @@
 
   "text-inflation.concat": {
     "short": "`+=` on a str in a loop copies the text built so far each time; collect the pieces and ''.join() them once",
-    "neutral": "⚠️ Text Inflation: `+=` on a str inside a loop. str is immutable, so each concatenation can create a new object and copy everything built so far; the Python docs warn the total cost is quadratic in the final length (CPython's occasional in-place resize is an implementation detail, not a guarantee). Collect pieces in a list and ''.join() them once, or write to io.StringIO."
+    "neutral": "⚠️ Text Inflation: `+=` on a str inside a loop. str is immutable, so each concatenation can create a new object and copy everything built so far; the Python docs warn the total cost is quadratic in the final length (CPython's occasional in-place resize is an implementation detail, not a guarantee). Collect pieces in a list and ''.join() them once, or write to io.StringIO.",
+    "local": {
+      "short": "`+=` on a local str in a loop is usually fast on CPython, but that is not guaranteed; ''.join() the pieces if it must stay fast",
+      "neutral": "ℹ️ Text Inflation: `+=` on a local str inside a loop. CPython can usually extend a function's own string in place, so this is normally about as fast as ''.join(). The language does not promise it: a second reference to the string, or another interpreter, makes every += copy everything built so far. Collect pieces in a list and ''.join() them once if this must stay fast."
+    }
   },
   "text-inflation.whole-file": {
     "short": "{call} reads the whole file into memory and makes one str per line or token; iterate lazily",

@@ -33,6 +33,8 @@ const subscribe = (list, handler) => {
 const workspaceFolders = [{ uri: uri('/mono/ws') }, { uri: uri('/other repo') }];
 const vscode = {
   DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+  Range: class { constructor(line, character, endLine, endCharacter) {
+    this.start = { line, character }; this.end = { line: endLine, character: endCharacter }; } },
   Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
   CancellationTokenSource: class {
     constructor() { this.token = { cancelled: new Promise(resolve => { this.fire = resolve; }) }; }
@@ -284,6 +286,14 @@ const sent = policies => policies.map(p => [p.uri, p.path]);
   assert.strictEqual(published.length, 2);
   published.forEach((adjusted, i) => check(adjusted, `refresh ${i + 1}`));
   console.log('PASS a policy-set severity is kept on hot and cold lines, also after a refresh; evidence text is still added');
+
+  // ---- a finding reported once for several places is shown at the one the profile measured as hot
+  const site = line => ({ line, character: 4, end_line: line, end_character: 9 });
+  const once = (line, others) => finding(line, W, { ...byDefault, other_sites: others.map(site) });
+  const [moved, stayed] = diagnostics.adjust(file, [once(1, [2, 0]), once(0, [1])]);
+  assert.deepStrictEqual([moved.range.start.line, moved.severity], [0, E], 'the hot place, although it is not the first');
+  assert.deepStrictEqual([stayed.range.start.line, stayed.severity], [0, E], 'the first place stays when it is the hot one');
+  console.log('PASS a finding with several places follows the profile to the hot one');
 
   // ---- the schema the editor uses for .memory-guardian.json
   const root = path.join(__dirname, '..', '..');

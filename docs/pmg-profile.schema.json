@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/AashishTangnami/python-memory-guardian/docs/pmg-profile.schema.json",
   "title": "Python Memory Guardian run profile",
-  "description": "Portable profile.json structure, including legacy and interrupted runs. Additional fields are allowed. An absent or null measurement is distinct from zero. The runtime parser checks references and ordering separately and passes through some metadata that this schema validates. See reference/profile-format.md for units and examples.",
+  "description": "Portable profile.json structure, including legacy and interrupted runs. Additional fields are allowed. An absent or null measurement is distinct from zero. The runtime parser checks references and ordering separately and passes through some metadata that this schema validates. See technical-document.md for units and examples.",
   "type": "object",
   "required": ["schema", "script", "python", "gil_split", "wall_s", "memory_mode", "files"],
   "properties": {

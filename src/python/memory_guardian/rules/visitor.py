@@ -6,14 +6,16 @@ import ast
 from .index import FileIndex, _cycle_edge, bound_names, scoped_index
 from .model import Finding, Severity
 from .policy import EMPTY, Policy
+from .sql import bounded_fetch
 from .syntax import (
-    _is_listish, _is_strish, _object_dtype, _occurrences, dotted, in_nested_scope, qualname,
-    scope_nodes, stored_into,
+    _is_listish, _is_strish, _object_dtype, _occurrences, dotted, fresh_each_pass, handed_on, in_nested_scope,
+    in_stream_loop, nested_names, once, qualname, scope_nodes, stored_into,
 )
 from .tables import (
     AGGREGATORS, BLOCKING_CALLS, CLIENT_CTORS, CONCAT_FIRST_ARG_CALLS, CONCAT_SEQUENCE_CALLS,
-    EXECUTOR_CTORS, EXECUTOR_METHODS, GROW_METHODS, HTTP_CALLS, PANDAS_LOADERS, QUEUE_CTORS, SPARK_UDF,
-    START_METHOD_CALLS, STRPTIME, THREAD_CTORS,
+    EXECUTOR_CTORS, EXECUTOR_METHODS, GROW_METHODS, HTTP_CALLS, ITERATOR_WRAPPERS, MUTATOR_PREFIXES,
+    NAMESPACE_CALLS, PANDAS_LOADERS, PURE_BUILTINS, QUEUE_CTORS, SHORT_LIST, SNAPSHOT_MUTATORS, SPARK_UDF,
+    START_METHOD_CALLS, VIEW_METHODS, STRPTIME, THREAD_CTORS,
 )
 from .threads import classify
 
@@ -81,6 +83,7 @@ class Visitor(ast.NodeVisitor):
         self.reported_cycles: set[str] = set()
         self.str_names: set[str] = set()
         self.list_names: set[str] = set()
+        self._cache: dict = {}      # what `once` worked out about a scope or loop
         self.executors: set[str] = set()
         self.class_parent = None
 
@@ -92,6 +95,7 @@ class Visitor(ast.NodeVisitor):
 
     def _unmanaged_open(self, node: ast.Call) -> bool:
         cur = node
+        consumed = False    # past `.read()` or `[0]`: the value is no longer the handle
         while cur in self.parents:
             parent = self.parents[cur]
             if isinstance(parent, ast.withitem):
@@ -99,23 +103,31 @@ class Visitor(ast.NodeVisitor):
             if isinstance(parent, ast.Call) and (cur in parent.args or
                     any(k.value is cur for k in parent.keywords)):
                 return False  # the callee may take ownership
+            if isinstance(parent, ast.keyword):
+                # A child process gets its own copy of a standard stream; this one stays open.
+                return parent.arg in ("stdin", "stdout", "stderr")
             if isinstance(parent, (ast.Return, ast.Yield, ast.YieldFrom)):
                 return False  # ownership may be passed to the caller
             if isinstance(parent, (ast.Assign, ast.AnnAssign)) and parent.value is cur:
                 targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+                if not consumed and any(isinstance(t, (ast.Attribute, ast.Subscript)) for t in targets):
+                    return False  # stored: the object or container that holds it owns it
                 names = {t.id for t in targets if isinstance(t, ast.Name)}
                 if names:
                     scope = parent
                     while scope in self.parents and not isinstance(scope, (ast.Module, ast.FunctionDef,
                                                                            ast.AsyncFunctionDef, ast.Lambda)):
                         scope = self.parents[scope]
-                    for n in scope_nodes(scope):
-                        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                                and n.func.attr == "close" and isinstance(n.func.value, ast.Name)
-                                and n.func.value.id in names):
+                    if consumed:
+                        if any(isinstance(n, ast.Attribute) and n.attr == "close" and dotted(n.value) in names
+                               for n in scope_nodes(scope)):
                             return False
+                    elif handed_on(scope, names, self.parents):
+                        return False
                 break
-            if isinstance(parent, (ast.Expr, ast.Call, ast.Attribute, ast.Await, ast.Subscript)):
+            if isinstance(parent, (ast.Expr, ast.Call, ast.Attribute, ast.Await, ast.Subscript,
+                                   ast.IfExp, ast.BoolOp, ast.NamedExpr)):
+                consumed = consumed or isinstance(parent, (ast.Attribute, ast.Subscript))
                 cur = parent
                 continue
             break
@@ -191,19 +203,135 @@ class Visitor(ast.NodeVisitor):
             self.visit(stmt)
         self._restore(saved)
 
+    def _needs_copy(self, loop, source: ast.expr) -> bool:
+        """Whether `for ... in list(source)` needs its copy: `source` reads a collection that may
+        change while the loop runs. The loop changes it, hands it to a call or lets other code run, or it
+        is shared (an attribute, or a name that is not this function's own or that a nested function
+        uses) and the loop calls something. For another method's result, such as `graph.nodes()`, only a
+        change of the object counts."""
+        indirect = subscripted = False
+        while True:
+            func = source.func if isinstance(source, ast.Call) else None
+            if isinstance(source, ast.Subscript):
+                source, subscripted = source.value, True
+            elif isinstance(func, ast.Attribute):
+                indirect = indirect or func.attr not in VIEW_METHODS
+                source = func.value
+            elif isinstance(func, ast.Name) and func.id in ITERATOR_WRAPPERS and source.args:
+                source = source.args[0]
+            elif isinstance(func, ast.Name) and func.id == "filter" and len(source.args) == 2:
+                source = source.args[1]
+            elif isinstance(func, ast.Name) and func.id in NAMESPACE_CALLS:
+                return True
+            else:
+                break
+        name = dotted(source)
+        if name is None or (indirect and self.idx.imports.get(name, "<local>") != "<local>"):
+            return False    # not a collection that exists already, such as `list(read_rows())`
+
+        def changed(target):    # for `list(graph[n])`, a change of `graph[n]` counts too
+            while subscripted and isinstance(target, ast.Subscript):
+                target = target.value
+            return dotted(target) == name
+
+        calls = False
+        for statement in loop.body:
+            for node in ast.walk(statement):
+                if isinstance(node, (ast.Await, ast.Yield, ast.YieldFrom, ast.AsyncFor, ast.AsyncWith)):
+                    if not indirect:
+                        return True
+                if isinstance(node, ast.Call):
+                    if (isinstance(node.func, ast.Attribute) and changed(node.func.value)
+                            and (node.func.attr in SNAPSHOT_MUTATORS
+                                 or node.func.attr.startswith(MUTATOR_PREFIXES))):
+                        return True
+                    if indirect or (isinstance(node.func, ast.Name) and node.func.id in PURE_BUILTINS):
+                        continue
+                    calls = True
+                    if any(dotted(a) == name for a in node.args + [k.value for k in node.keywords if k.arg]):
+                        return True
+                targets = (node.targets if isinstance(node, (ast.Assign, ast.Delete))
+                           else [node.target] if isinstance(node, (ast.AugAssign, ast.AnnAssign)) else [])
+                if isinstance(node, ast.AugAssign) and dotted(node.target) == name:
+                    return True
+                if any(isinstance(t, ast.Subscript) and changed(t.value)
+                       for target in targets for t in ast.walk(target)):
+                    return True
+        if not calls:
+            return False
+        scope = self.parents.get(loop)
+        while scope is not None and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope = self.parents.get(scope)
+        if not (isinstance(source, ast.Name) and scope is not None
+                and name in once(self._cache, bound_names, scope)):
+            return True
+        return name in once(self._cache, nested_names, scope)[0]
+
+    def _short_constant_list(self, use: ast.AST, name: str) -> bool:
+        """Whether `name` is only ever a short list of constants written in the code, which is only
+        read. Looking through such a list costs the same however much data there is."""
+        scope = self.parents.get(use)
+        while scope is not None and not isinstance(scope, ast.Module):
+            if (isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and name in once(self._cache, bound_names, scope)):
+                break
+            scope = self.parents.get(scope)
+        return scope is not None and name in once(self._cache, self._find_short_lists, scope)
+
+    def _find_short_lists(self, scope: ast.AST) -> set[str]:
+        """The names that are assigned a short list of constants in `scope` and used for nothing but
+        reading: any other use might add to the list, or hand it to something that does."""
+        assigned, others = set(), set()
+        for node in ast.walk(scope):
+            if not isinstance(node, ast.Name) or isinstance(node.ctx, ast.Del):
+                continue
+            parent = self.parents.get(node)
+            if isinstance(node.ctx, ast.Store):
+                value = (parent.value if isinstance(parent, ast.AnnAssign)
+                         or (isinstance(parent, ast.Assign) and len(parent.targets) == 1
+                             and parent.targets[0] is node) else None)
+                if (isinstance(value, ast.List) and 0 < len(value.elts) <= SHORT_LIST
+                        and all(isinstance(e, ast.Constant) for e in value.elts)):
+                    assigned.add(node.id)
+                else:
+                    others.add(node.id)
+            elif not self._only_read(node, parent):
+                others.add(node.id)
+        return assigned - others
+
+    def _only_read(self, node: ast.Name, parent: ast.AST) -> bool:
+        if isinstance(parent, ast.Compare):
+            return any(c is node and isinstance(op, (ast.In, ast.NotIn))
+                       for op, c in zip(parent.ops, parent.comparators))
+        if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
+            return parent.iter is node
+        if isinstance(parent, ast.Subscript):
+            return parent.value is node and isinstance(parent.ctx, ast.Load)
+        return (isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name)
+                and (parent.func.id in PURE_BUILTINS or parent.func.id in ITERATOR_WRAPPERS)
+                and node in parent.args)
+
+    def _forget_lists(self, *targets) -> None:
+        """A loop, `with` or unpacking that binds a name again: it need not be a list any more."""
+        bound = {n.id for t in targets if t is not None for n in ast.walk(t)
+                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        self.list_names = self.list_names - bound
+
     # ---- loops
     def _visit_loop(self, node):
         if isinstance(node, (ast.For, ast.AsyncFor)):
             it = node.iter
             if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "list" \
                     and it.args:
-                self.add(it, "memory-swell.list-copy", W, {"call": "list(...)"},
-                         subject=dotted(node.target))
+                if not self._needs_copy(node, it.args[0]):
+                    self.add(it, "memory-swell.list-copy", W, {"call": "list(...)"},
+                             subject=dotted(node.target))
             elif isinstance(it, ast.ListComp):
                 self.add(it, "memory-swell.list-copy", W, {"call": "a list comprehension"},
                          subject=dotted(node.target))
             self.visit(node.target)
             self.visit(node.iter)
+            self._forget_lists(node.target)
         else:
             self.visit(node.test)
         self.loop_depth += 1
@@ -217,7 +345,10 @@ class Visitor(ast.NodeVisitor):
 
     def _visit_comp(self, node):
         self.loop_depth += 1
+        outside = self.list_names
+        self._forget_lists(*[g.target for g in node.generators])
         self.generic_visit(node)
+        self.list_names = outside
         self.loop_depth -= 1
 
     visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = _visit_comp
@@ -236,6 +367,8 @@ class Visitor(ast.NodeVisitor):
                 self.idx.imports[t.id] = '<local>'
                 self.idx.functions.pop(t.id, None)
                 self.idx.classes.pop(t.id, None)
+            else:
+                self._forget_lists(t)
             self.visit(t)
 
     def visit_With(self, node):
@@ -244,9 +377,23 @@ class Visitor(ast.NodeVisitor):
             if isinstance(ce, ast.Call) and self.q(ce.func) in EXECUTOR_CTORS \
                     and isinstance(item.optional_vars, ast.Name):
                 self.executors.add(item.optional_vars.id)
-        self.generic_visit(node)
+        for item in node.items:     # in order: a later item's expression may use an earlier name
+            self.visit(item)
+            self._forget_lists(item.optional_vars)
+        for statement in node.body:
+            self.visit(statement)
 
     visit_AsyncWith = visit_With
+
+    def visit_AnnAssign(self, node):
+        self.generic_visit(node)
+        if node.value is not None and not _is_listish(node.value):
+            self._forget_lists(node.target)
+
+    def visit_NamedExpr(self, node):
+        self.generic_visit(node)
+        if not _is_listish(node.value):
+            self._forget_lists(node.target)
 
     # ---- frame retention: an `except ... as` name stored beyond its handler
     def visit_ExceptHandler(self, node):
@@ -270,16 +417,69 @@ class Visitor(ast.NodeVisitor):
     def visit_AugAssign(self, node):
         if self.loop_depth and isinstance(node.op, ast.Add):
             t = node.target
-            if (isinstance(t, ast.Name) and t.id in self.str_names) or _is_strish(node.value):
-                self.add(node, "text-inflation.concat", W, subject=dotted(t))
+            grows = (isinstance(t, ast.Name) and t.id in self.str_names) or _is_strish(node.value)
+            if grows and not fresh_each_pass(node, self.parents):
+                local = self._appends_in_place(node)
+                self.add(node, "text-inflation.concat", I if local else W, {"variant": "local"} if local else {},
+                         subject=dotted(t), once=self._accumulation(node))
         self.generic_visit(node)
+
+    def _accumulation(self, node: ast.AugAssign):
+        """The string that `node` adds to and the outermost loop around it, to report them once: one
+        change (collect the pieces, then join them) removes every `+=` on it there. None for a target
+        that is not a plain name."""
+        name, loop, parent = dotted(node.target), None, self.parents.get(node)
+        while parent is not None and not isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if isinstance(parent, (ast.For, ast.AsyncFor, ast.While)):
+                loop = parent
+            parent = self.parents.get(parent)
+        return None if name is None or loop is None else (loop.lineno, loop.col_offset, name)
+
+    def _appends_in_place(self, node: ast.AugAssign) -> bool:
+        """Whether CPython can usually extend the string where it is: the target is a function's own
+        local that no nested scope uses, and nothing in the loop keeps a second reference to it. Module
+        and class level names, globals and closures are copied on each `+=` by most versions."""
+        if not isinstance(node.target, ast.Name):
+            return False
+        name, loop, scope = node.target.id, None, self.parents.get(node)
+        while scope is not None and not isinstance(
+                scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)):
+            if isinstance(scope, (ast.For, ast.AsyncFor, ast.While)):
+                loop = scope
+            scope = self.parents.get(scope)
+        if (loop is None or not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
+                or name not in once(self._cache, bound_names, scope)):
+            return False
+        return (name not in once(self._cache, nested_names, scope)[1]
+                and name not in once(self._cache, self._kept_names, loop))
+
+    def _kept_names(self, loop: ast.AST) -> set[str]:
+        """The names whose value something in `loop` may keep a reference to."""
+        return {n.id for n in ast.walk(loop)
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and not self._looked_at(n)}
+
+    def _looked_at(self, node: ast.Name) -> bool:
+        """A use of a string that keeps no reference to it."""
+        parent = self.parents.get(node)
+        if isinstance(parent, ast.AugAssign) and dotted(parent.target) == node.id:
+            return False    # `s += s` reads the string that it extends
+        if isinstance(parent, (ast.Compare, ast.BinOp, ast.AugAssign, ast.Return, ast.FormattedValue,
+                               ast.Attribute, ast.Subscript)):
+            return not isinstance(parent, ast.Subscript) or parent.value is node
+        if isinstance(parent, ast.UnaryOp):
+            return isinstance(parent.op, ast.Not)
+        if isinstance(parent, ast.Call):
+            return isinstance(parent.func, ast.Name) and parent.func.id in PURE_BUILTINS and node in parent.args
+        while isinstance(parent, ast.BoolOp):
+            node, parent = parent, self.parents.get(parent)
+        return isinstance(parent, (ast.If, ast.While)) and parent.test is node
 
     # ---- single-thread stall: `x in some_list` in loops
     def visit_Compare(self, node):
         if self.loop_depth:
             for op, right in zip(node.ops, node.comparators):
                 if isinstance(op, (ast.In, ast.NotIn)) and isinstance(right, ast.Name) \
-                        and right.id in self.list_names:
+                        and right.id in self.list_names and not self._short_constant_list(node, right.id):
                     self.add(node, "single-thread-stall.list-membership", W, {"name": right.id},
                              subject=right.id)
         self.generic_visit(node)
@@ -426,7 +626,7 @@ class Visitor(ast.NodeVisitor):
                 self.add(node.args[0], "memory-swell.list-extend-loop", I,
                          subject=dotted(f.value))
             # heap inflation
-            if f.attr == "fetchall":
+            if f.attr == "fetchall" and not bounded_fetch(node, self.parents, self.idx.imports, self._cache):
                 self.add(node, "heap-inflation", W, span=span, subject=dotted(f.value))
             # text inflation: whole-file reads
             if f.attr == "readlines" and not node.args:
@@ -443,7 +643,8 @@ class Visitor(ast.NodeVisitor):
                 if isinstance(arg, (ast.Dict, ast.Tuple, ast.List)) or (
                         isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name)
                         and arg.func.id == "dict"):
-                    self.add(arg, "ram-fragmentation.append", W, subject=dotted(f.value))
+                    if in_stream_loop(node, self.parents, self.idx.imports, self._cache):
+                        self.add(arg, "ram-fragmentation.append", W, subject=dotted(f.value))
             # threads: executor.submit(fn, ...) / ThreadPoolExecutor().map(fn, ...)
             if f.attr in EXECUTOR_METHODS and node.args and (
                     (isinstance(f.value, ast.Name) and f.value.id in self.executors)
@@ -474,7 +675,7 @@ class Visitor(ast.NodeVisitor):
             info = self.idx.classes.get(f.id)
             if info and self.loop_depth:
                 if info.needs_slots:
-                    self.add(f, "ram-fragmentation.no-slots", I, {"name": f.id}, subject=f.id)
+                    self.add(f, "ram-fragmentation.no-slots", I, {"name": f.id}, subject=f.id, once=info.line)
                 if info.cycle_edge is not None:
                     self.add(f, "cyclic-reference", I, subject=f.id,
                              related=[(info.cycle_edge, f"Cycle edge created here in class {f.id}")])

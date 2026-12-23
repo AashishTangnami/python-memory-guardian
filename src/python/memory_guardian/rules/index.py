@@ -12,6 +12,7 @@ from .tables import LINK_ATTRS, SLOTS_EXEMPT_BASES
 class ClassInfo:
     needs_slots: bool
     cycle_edge: ast.AST | None
+    line: int       # of the class statement, to tell classes of one name apart
 
 
 @dataclass
@@ -111,7 +112,7 @@ def index_file(tree, imports=None) -> FileIndex:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             idx.functions[node.name] = node
         elif isinstance(node, ast.ClassDef):
-            idx.classes[node.name] = ClassInfo(_needs_slots(node, idx.imports), _cycle_edge(node))
+            idx.classes[node.name] = ClassInfo(_needs_slots(node, idx.imports), _cycle_edge(node), node.lineno)
     return idx
 
 

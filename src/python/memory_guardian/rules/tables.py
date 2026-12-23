@@ -20,6 +20,17 @@ BLOCKING_CALLS = {
 }
 AGGREGATORS = {"sum", "any", "all", "min", "max"}
 
+# Streams, for ram-fragmentation.append: how many items they give is not known from the program.
+STREAM_CALLS = {"open", "io.open", "gzip.open", "bz2.open", "lzma.open", "codecs.open", "csv.reader",
+                "csv.DictReader", "fileinput.input", "ijson.items"}
+STREAM_METHODS = {"open", "execute", "fetchall", "fetchmany", "iterrows", "itertuples", "readlines",
+                  "iter_lines", "iter_rows",
+                  "aiter_lines", "iter_content", "iter_batches", "toLocalIterator", "to_pylist", "scalars",
+                  "mappings", "yield_per", "paginate"}
+ROW_READS = {"readline", "fetchone", "fetchmany"}       # in a `while` loop
+ITEM_WRAPPERS = {"enumerate", "zip", "reversed", "iter", "map", "filter", "sorted", "tqdm", "tqdm.tqdm",
+                 "itertools.islice", "list", "tuple", "chain", "itertools.chain"}
+
 # Thread classification. docs.python.org/3/library/threading: only one thread runs
 # Python code at a time, but threading "is still an appropriate model" for I/O-bound
 # tasks; the glossary notes some native modules release the GIL (compression, hashing).
@@ -133,3 +144,27 @@ RULE_TRAITS = {
 }
 # A code that is missing above still gets a payload, with the weaker claim in both fields.
 DEFAULT_TRAITS = (SYNTACTIC, MANUAL)
+
+# Methods that change the collection they are called on: a loop that calls one needs a copy to walk.
+SNAPSHOT_MUTATORS = {
+    "add", "append", "appendleft", "clear", "difference_update", "discard", "extend", "extendleft", "insert", "intersection_update",
+    "move_to_end", "pop", "popitem", "popleft", "remove", "reverse", "rotate", "setdefault", "sort", "symmetric_difference_update", "update",
+}
+
+# Method names that start with one of these change their object, such as `graph.remove_node`.
+MUTATOR_PREFIXES = ("add_", "delete_", "remove_",)
+
+# Methods whose result is the collection itself, or a live view of a part of it.
+VIEW_METHODS = {"get", "items", "keys", "values"}
+
+# Builtins that walk their first argument while the loop runs.
+ITERATOR_WRAPPERS = {"enumerate", "iter", "reversed"}
+
+# Builtins that return a namespace, which the loop may change under any name.
+NAMESPACE_CALLS = {"globals", "locals", "vars"}
+
+# Builtins that cannot change a collection handed to them.
+PURE_BUILTINS = {"bool", "float", "format", "int", "isinstance", "len", "print", "repr", "str"}
+
+# A list of this many constants or fewer, that nothing adds to, is not worth a set.
+SHORT_LIST = 10

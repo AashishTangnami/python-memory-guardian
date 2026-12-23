@@ -23,7 +23,7 @@ def problems(tag: str) -> list:
                         (ROOT / "src/python/memory_guardian/__init__.py").read_text(encoding="utf-8")).group(1)
     if PLACEHOLDER in (ROOT / "LICENSE").read_text(encoding="utf-8"):
         found.append(f"LICENSE still says {PLACEHOLDER}; put the name of the copyright holder there "
-                     "(docs/05-build-and-release.md, Replace the placeholders)")
+                     "(docs/technical-document.md, Replace the placeholders)")
     if tag and tag != "v" + version:
         found.append(f"the tag is {tag}, and the version of the package is {version}: the tag must be v{version}")
     return found

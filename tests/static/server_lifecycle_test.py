@@ -67,7 +67,7 @@ class ServerLifecycle(unittest.TestCase):
 
 class Versions(unittest.TestCase):
     def test_one_version_in_every_place_and_a_changelog_section_for_it(self):
-        """Every change that ships raises the version (docs/05-build-and-release.md, Version numbers).
+        """Every change that ships raises the version (docs/technical-document.md, Version numbers).
         The manifest, its lock file, the Rust crate and the Python package each hold the number, and
         neither server reads the manifest. The Python server and the pip package (pyproject.toml) read
         the package's `__version__`, so they cannot differ from it."""

@@ -1,16 +1,18 @@
 //! One analysis run, the counterpart of src/python/rules/analyze.py.
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use tower_lsp::lsp_types::*;
 use tree_sitter::{Node, Parser};
 
+use crate::fstring::plain_format_specs;
 use crate::index::*;
 use crate::list_once::*;
 use crate::messages::*;
 use crate::module_growth::module_growth;
 use crate::policy::{parse_suppression, Policy};
 use crate::positions::*;
+use crate::syntax::Cache;
 use crate::tables::{DEFAULT_TRAITS, RULE_TRAITS};
 use crate::visitor::*;
 
@@ -63,7 +65,7 @@ pub(crate) fn analyze(text: &str, uri: &Url, facts: &Facts, policy: &Policy) -> 
     let text: &str = &text;
     let mut parser = Parser::new();
     parser.set_language(&tree_sitter_python::LANGUAGE.into()).ok()?;
-    let tree = parser.parse(text, None)?;
+    let tree = parser.parse(plain_format_specs(text).as_ref(), None)?;
     let root = tree.root_node();
     if root.has_error() || deeper_than(root, MAX_DEPTH) {
         return None; // mid-typing, or too deep to walk: keep last good diagnostics
@@ -72,7 +74,7 @@ pub(crate) fn analyze(text: &str, uri: &Url, facts: &Facts, policy: &Policy) -> 
     let lines: Vec<&str> = text.lines().collect();
     let mut v = Visitor {
         src, idx: index(root, src), facts, policy, out: vec![], loop_depth: 0, async_stack: vec![false],
-        reported_cycles: HashSet::new(), str_names: HashSet::new(), list_names: HashSet::new(),
+        reported_cycles: HashSet::new(), cache: Cache::default(), str_names: HashSet::new(), list_names: HashSet::new(),
         executors: HashSet::new(), class_parent: None,
     };
     v.visit(root);
@@ -80,7 +82,7 @@ pub(crate) fn analyze(text: &str, uri: &Url, facts: &Facts, policy: &Policy) -> 
     v.out.extend(module_growth(root, src, &v.idx.imports));
 
     let mut seen = HashSet::new();
-    let mut diags = Vec::new();
+    let mut diags = Vec::new(); // (diagnostic, what it is reported once for)
     for fd in v.out {
         let range = lsp_range(&lines, fd.start, fd.end);
         let line = lines.get(range.start.line as usize).copied().unwrap_or("");
@@ -108,7 +110,8 @@ pub(crate) fn analyze(text: &str, uri: &Url, facts: &Facts, policy: &Policy) -> 
             .collect();
         let (strength, fix_safety) = RULE_TRAITS.iter().find(|row| row.0 == key)
             .map_or(DEFAULT_TRAITS, |row| (row.1, row.2));
-        diags.push(Diagnostic {
+        let once = fd.once.map(|group| (key.to_string(), group));
+        diags.push((Diagnostic {
             range,
             severity: Some(sev),
             code: Some(NumberOrString::String(key.into())),
@@ -133,8 +136,33 @@ pub(crate) fn analyze(text: &str, uri: &Url, facts: &Facts, policy: &Policy) -> 
                     "steps": ["Analyze the same source document with the saved interpreter probe facts."]}
             })),
             ..Default::default()
-        });
+        }, once));
     }
-    diags.sort_by_key(|d| (d.range.start.line, d.range.start.character));
-    Some(diags)
+    // By position, and then the first of each group that is reported once. It carries where the others
+    // are, so that the editor can show it at the one a profile measured as hot.
+    diags.sort_by_key(|(d, _)| (d.range.start.line, d.range.start.character));
+    let mut reported = HashMap::new(); // group -> index in `kept`
+    let mut kept: Vec<Diagnostic> = Vec::new();
+    for (diag, once) in diags {
+        if let Some(group) = once {
+            if let Some(&first) = reported.get(&group) {
+                let first: &mut Diagnostic = &mut kept[first];
+                if let Some(data) = first.data.as_mut() {
+                    let sites = &mut data["other_sites"];
+                    if sites.is_null() {
+                        *sites = serde_json::json!([]);
+                    }
+                    if let Some(sites) = sites.as_array_mut() {
+                        let Range { start, end } = diag.range;
+                        sites.push(serde_json::json!({"line": start.line, "character": start.character,
+                            "end_line": end.line, "end_character": end.character}));
+                    }
+                }
+                continue;
+            }
+            reported.insert(group, kept.len());
+        }
+        kept.push(diag);
+    }
+    Some(kept)
 }
