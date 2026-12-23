@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.14
+- Changed: the README is rewritten, with screenshots of the report, a table of what the rules find, the cost of each profiling mode and the known limits. It gives the install steps that work before PMG is on PyPI and the Marketplace.
+
 ## 1.12.13
 - Changed: `LICENSE` names the copyright holder, Aashish Tangnami. The Python package also names the author and lists Python 3.9 to 3.14, which its page on PyPI shows.
 

@@ -1,82 +1,198 @@
+<div align="center">
+
 # Python Memory Guardian
 
-Python Memory Guardian (PMG) finds Python code that uses too much memory or time. It reads your code and reports patterns that cost more than they appear to, and it measures your program when it runs. You can use it in two ways:
+**Find the Python code that wastes memory or time, then measure what it really costs.**
 
-- **`pmg`, a Python package**, in a terminal, a CI job or a pre-commit hook. `pmg check` prints one line per finding and sets an exit status, as a type checker does. `pmg profile` measures a run and prints where the time and the memory went. `pmg report` shows that run as a report in your browser.
-- **A VS Code extension.** It shows the same findings while you type, puts measured time and memory on your source lines, and shows a run as a report.
+A command-line tool and a VS Code extension. The command-line tool installs no other packages.
 
-Both use the same rules, the same project policy file and the same profiler. The default profiler uses the Python standard library. Optional Memray capture adds allocator events.
+![License](https://img.shields.io/badge/license-MIT-blue)
+![Python](https://img.shields.io/badge/python-3.9%20to%203.14-blue)
+![VS Code](https://img.shields.io/badge/VS%20Code-1.82%2B-blue)
+![Rules](https://img.shields.io/badge/static%20rules-38-orange)
+![Dependencies](https://img.shields.io/badge/pmg%20dependencies-none-brightgreen)
 
-<!-- SCREENSHOT: the Memory Guardian Report, Overview tab with the memory chart and the Phases table, next to a source file with inline labels. -->
+[Quick start](#quick-start) · [What it finds](#what-it-finds) · [Profiling](#profiling) · [VS Code](#vs-code) · [CI](#use-it-in-ci) · [How it works](#how-it-works) · [Known limits](#known-limits) · [Documentation](#documentation)
 
-## Key capabilities
+</div>
 
-- **Static rules, on the command line and while you type.** 38 rules find memory, CPU, I/O and concurrency patterns that cost more than they appear to. Examples are a full table in memory at one time, a new object per row, a list made only for one loop, a cache that only grows, a call that blocks in `async def`, row-by-row pandas code, a Spark Python UDF, and a `requests` call without a timeout. Each warning names the function and the variable, and gives a better pattern. The numbers in the whole message of a warning come from your own Python interpreter.
-- **A policy for your project.** A `.memory-guardian.json` file sets the level of each rule, limits suppression comments and declares calls that your project does not allow. `pmg check` applies the same policy in a CI job.
-- **Time for each line.** A sampler measures each line and divides its time into Python time, native time (C code) and wait time.
-- **Memory evidence.** Fast mode observes process RSS. Precise snapshots show live traced block bytes and allocation source paths. Sampled growth stays at process scope; it cannot identify an allocating line or thread.
-- **Retention and GC.** PMG identifies recent sustained-growth candidates and bounded owner paths. GC callbacks measure collection frequency, pauses, collected objects and uncollectable objects. A cycle alone is not a leak.
-- **Explicit diagnostic evidence.** Workload, cleanup, copy, structure and shared-access annotations can reproduce problems. Confirmed logical lost updates require conflicting access events and an incorrect observed outcome. Unannotated access remains unavailable.
-- **Phases.** The report divides the run into phases (for example ingest, process, verify) and shows the new memory that each phase needed.
-- **Comparison of two runs.** Save a run as a baseline, change your code, and compare. PMG marks a change as better or worse only when it is larger than the normal difference between two equal runs.
-- **Results that tell their limits.** Each value states how PMG measured it and what it cannot show. A summary file, `.pmg/summary.json`, gives the same data to scripts and AI agents.
-- **One function at a time.** Precise mode can trace only one function, so the rest of the program runs at full speed.
+---
 
-## PMG can help you
+Python Memory Guardian (PMG) works in two steps. It reads your code and warns about patterns that cost more than they appear to, such as loading a whole table at once. Then it runs your program and shows which lines really use the time and the memory, so you fix the ones that matter.
 
-- Find which lines use the most time, and if the time is in Python, in C code, or in waits.
-- Find source paths for live traced memory, and bounded paths to its owners.
-- Investigate unwanted retention with repeated workloads and declared cleanup points.
-- Find out if a change to the code decreased the time or the memory.
-- See which static warnings have a cost in your real program.
+![The report of one run: run time, peak memory, and a chart of process memory over time](docs/images/report-overview.png)
 
-> **Note:** PMG works on Linux, macOS and Windows, and in Dev Containers, Codespaces, Docker, WSL and Remote-SSH. It supports CPython 3.9 to 3.14. See the [limits](docs/technical-document.md#limits).
+*One run of [the example pipeline](examples/profiling-workloads/generators.py). It does the same job twice. Memory climbs to 489 MB while the version built on lists runs, then stays almost flat while the version built on generators runs.*
 
-## Get started
+## Highlights
 
-### On the command line
+- **Warnings that explain themselves.** Each one names the function and the variable, and suggests a better pattern.
+- **Time for every line.** PMG separates time spent in Python, in C code and in waiting.
+- **Memory you can trace.** See which lines held memory at the peak, what was released, and what may still be holding the rest.
+- **Before and after.** Compare two runs. PMG calls a change better or worse only when it is larger than the normal difference between runs.
+- **One set of rules everywhere.** The terminal, CI and the editor use the same rules and the same project policy file.
+- **Honest results.** The report says how each value was measured and what it cannot show.
 
-You need Python 3.9 or later. The package installs no other package. Install it into the environment that runs your code:
+## Quick start
+
+You need Python 3.9 or later, and Git. PMG is not on PyPI yet, so install it from GitHub, into the environment that runs your code:
 
 ```bash
-pip install python-memory-guardian
+pip install git+https://github.com/AashishTangnami/python-memory-guardian
 ```
 
-Check a folder. Each line ends with the code of its rule, and the last line states the result:
+Check a folder:
 
 ```console
 $ pmg check app
-app/api.py:5:17: warning: fetch() — sum([...]) builds the whole list before sum sees the first item; drop the brackets  [memory-swell.list-arg]
-app/api.py:5:22: warning: fetch() — requests.get() has no timeout and waits for ever when the server stops answering; pass timeout=  [io-wait.http-no-timeout]
-app/db.py:2:16: warning: load() › `cur` — fetchall() loads all remaining result rows at once; iterate the cursor or use fetchmany()  [heap-inflation]
+app/api.py:5:16: warning: fetch() — sum([...]) builds the whole list before sum sees the first item; drop the brackets  [memory-swell.list-arg]
+app/api.py:5:21: warning: fetch() — requests.get() has no timeout and waits for ever when the server stops answering; pass timeout=  [io-wait.http-no-timeout]
+app/db.py:2:28: warning: load() › `cur` — fetchall() loads all remaining result rows at once; iterate the cursor or use fetchmany()  [heap-inflation]
 Each line is a summary. --format full prints the whole message of each finding; pmg explain CODE explains one rule.
 Files checked: 2. Findings: warning 3. Result: pass, none at or above error.
 ```
 
+Then measure a script and open the report in your browser:
+
 ```bash
-pmg explain heap-inflation       # the cost, the alternatives, and how to silence the rule or change its level
-pmg check --fail-on warning app  # exit status 1 on a warning; the default fails on an error
-pmg profile app.py               # run a script under the profiler; ends with a summary of time and memory
-pmg report --open                # that run as the full report in your browser
+pmg profile app.py
+pmg report --open
 ```
 
-The [project policy guide](docs/08-project-policy.md#check-from-the-command-line) has the options, a CI job and the pre-commit hook. The [profiler command line](docs/user-guide.md#4-profiler-command-line) has the options of `pmg profile` and of `pmg report`. The report in the browser is the report of the extension, as one HTML file that you can keep or send.
+| Command | What it does |
+| --- | --- |
+| `pmg check [PATH ...]` | Checks files or folders. Does not run your code |
+| `pmg explain CODE` | Explains one rule: the cost, the alternatives, and how to silence it |
+| `pmg profile script.py` | Runs a script and measures it, then prints a summary |
+| `pmg report` | Prints that summary again. `--open` shows the full report, `--html` saves it as one file you can send |
 
-### In VS Code
+## What it finds
 
-You need VS Code 1.82 or later and Python 3.9 or later. Install the extension, open your project folder, and open a `.py` file: warnings show while you type. To measure your program, click the **pulse icon** in the editor title bar. The [quick start](docs/user-guide.md#1-quick-start) gives the steps.
+PMG has 38 rules. These are some of them:
+
+| Pattern | Why it costs | Rule |
+| --- | --- | --- |
+| `cursor.fetchall()` on a large result | Every row is in memory at once | `heap-inflation` |
+| `rows.append({...})` for each row of a stream | One Python object per row, all kept | `ram-fragmentation.append` |
+| `f.readlines()` on a large file | The whole file, as separate strings | `text-inflation.whole-file` |
+| `rows = list(gen())`, then one loop | A full list where one item at a time is enough | `memory-swell.list-once` |
+| A module-level dict that only grows | Memory that is never given back | `memory-swell.module-growth` |
+| `time.sleep()` inside `async def` | Blocks every other task | `single-thread-stall.async-blocking` |
+| `df.apply(f, axis=1)` | One Python call per row | `cpu-bound.pandas-apply-rows` |
+| `requests.get(url)` without a timeout | Can wait for ever | `io-wait.http-no-timeout` |
+
+A warning is something to look at, not proof of a problem. The [rules reference](docs/06-rules.md) lists every rule, when it fires and when it stays quiet.
+
+## Profiling
+
+Choose how much detail you need with `--memory`:
+
+| Mode | What you get | Cost |
+| --- | --- | --- |
+| `fast` (default) | Time for each line, and the memory of the whole process over time | 1.04 to 1.36 times the normal run time |
+| `precise` | Also which lines hold memory, and what may keep it alive | About 11 to 13 times on the same example, which creates millions of small objects. Less on most code |
+| `off` | Time only | |
+
+*The costs were measured on the example pipeline; [the measurement record](docs/technical-document.md#measurement-record) has the details. To make precise mode cheaper, use a smaller input, or trace one function with `--trace-function NAME` (Python 3.12 or later).*
+
+| Where the memory went | Where the time went |
+| --- | --- |
+| ![Memory diagnosis: a line that held 58 MB at its peak and released it, with what to check next](docs/images/report-memory-diagnosis.png) | ![Stack Explorer: the call stacks of a run, with wider boxes for more time](docs/images/report-stack-explorer.png) |
+
+The profiler can also measure [one function of a running service](docs/user-guide.md#service-mode-one-profile-per-call), call by call. A [memory guard](docs/technical-document.md#4-memory-guard) watches each run and stops it before it uses up the computer's memory.
+
+### Try it on the example
+
+```bash
+git clone https://github.com/AashishTangnami/python-memory-guardian
+cd python-memory-guardian/examples/profiling-workloads
+pmg profile generators.py --records 200000 --mode both
+pmg report --open
+```
+
+## VS Code
+
+The extension shows the same warnings while you type, puts measured time and memory next to your source lines, and opens the same report in the editor.
+
+It is not on the Marketplace yet, so build it from a clone. You need Node.js 22 or later, Python 3.9 or later, [uv](https://docs.astral.sh/uv/), and the `code` command. On macOS or Linux:
+
+```bash
+node scripts/install-local.js
+```
+
+On Windows, follow [Build and install](docs/technical-document.md#12-build-and-install).
+
+1. Reload VS Code and open your project folder.
+2. Open a `.py` file. Warnings appear as you type.
+3. Click the **pulse icon** in the editor title bar to profile the file.
+
+The [user guide](docs/user-guide.md) covers the report, the settings, and work in containers, WSL and over SSH.
+
+## Use it in CI
+
+`pmg check` sets an exit status, so it can fail a build:
+
+```bash
+pmg check --fail-on warning app
+```
+
+A `.memory-guardian.json` file in your project sets the level of each rule, and can add rules for calls your team does not allow:
+
+```json
+{
+  "version": 1,
+  "rules": {
+    "heap-inflation": "error",
+    "memory-swell.list-once": "off"
+  }
+}
+```
+
+The [project policy guide](docs/08-project-policy.md) has the full format, a CI job and a pre-commit hook.
+
+## How it works
+
+- **The checker** reads your source as a syntax tree. It never runs it.
+- **The profiler** runs your script in your own Python. It samples the running line for time. In precise mode it uses Python's `tracemalloc` for memory.
+- **The report** is one HTML page, the same in the browser and in the editor.
+
+| Path | What it is |
+| --- | --- |
+| [src/python/memory_guardian/](src/python/memory_guardian/) | The `pmg` command, the rules and the Python language server |
+| [src/python/pmg_profiler/](src/python/pmg_profiler/) | The profiler |
+| [src/typescript/](src/typescript/) | The VS Code extension and the report |
+| [src/rust/](src/rust/) | An optional language server with the same rules. A test compares its warnings with the Python server's |
+| [examples/](examples/) | Programs to try PMG on |
+
+The [technical document](docs/technical-document.md) explains each part in depth.
+
+## Known limits
+
+| Limit | What it means |
+| --- | --- |
+| **One process** | The profiler does not follow child processes, such as `multiprocessing` workers |
+| **It samples** | Memory that is allocated and freed between two samples can be missed |
+| **C code** | Time in C or C++ code shows on the Python line that called it, not on the C function |
+| **No GPU** | GPU time and memory are not measured |
+| **Free-threaded Python** | No time per line on builds such as 3.13t. Memory in precise mode still works |
+| **CPython only** | Not tested on PyPy or other interpreters |
+| **Tested platforms** | PMG is written for Linux, macOS and Windows, but automatic tests currently run on Linux only |
+
+The [full list](docs/technical-document.md#limits) has the details.
 
 ## Documentation
 
-| Section | Pages |
-|---|---|
-| **Getting started** | [The command line](#on-the-command-line) · [Quick start in VS Code](docs/user-guide.md#1-quick-start) |
-| **How to use PMG** | [User guide](docs/user-guide.md): the report, labels, Compare tab, settings, containers, the profiler command line, troubleshooting · [Project policy](docs/08-project-policy.md): rule levels, your own rules, `pmg check` in a terminal, a CI job and a pre-commit hook |
-| **How PMG works** | [Technical document](docs/technical-document.md): how PMG measures time and memory, its cost and limits, the profile format, development, tests and releases |
-| **Reference** | [Rules](docs/06-rules.md) · [Profile schema](docs/pmg-profile.schema.json) · [Summary schema](docs/pmg-summary.schema.json) |
-| **Project information** | [Changelog](CHANGELOG.md) · [Feature map](docs/feature-map.md) · [License](LICENSE) |
+| Document | Read it to |
+| --- | --- |
+| [User guide](docs/user-guide.md) | Use the report, the settings, containers and the profiler options |
+| [Rules](docs/06-rules.md) | Look up a warning |
+| [Project policy](docs/08-project-policy.md) | Set rule levels, and run PMG in CI |
+| [Technical document](docs/technical-document.md) | Learn how PMG measures, how far to trust it, and how to build it |
+| [Changelog](CHANGELOG.md) | See what changed |
 
 ## Development
+
+You need Node.js 22 or later, Python 3.9 or later, uv and Rust.
 
 ```bash
 npm ci
@@ -84,4 +200,8 @@ npm run vendor:python
 npm test
 ```
 
-See [Development](docs/technical-document.md#10-development) in the technical document.
+See [Development](docs/technical-document.md#10-development) for the project layout and the tests.
+
+## License
+
+[MIT](LICENSE), copyright Aashish Tangnami.

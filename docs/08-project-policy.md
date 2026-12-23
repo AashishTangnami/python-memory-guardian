@@ -170,11 +170,13 @@ The editor shows findings for the files that are open. The check command runs th
 Install the [Python package](technical-document.md#the-python-package), which gives the command `pmg`:
 
 ```bash
-pip install python-memory-guardian
+pip install git+https://github.com/AashishTangnami/python-memory-guardian
 pmg check
 ```
 
-The name of the package is `python-memory-guardian`. `pmg` on PyPI is another project.
+PMG is not on PyPI yet, so this installs it from GitHub.
+
+The name of the package is `python-memory-guardian`. Do not run `pip install pmg`: `pmg` on PyPI is another project.
 
 Install it into the environment that runs your code: the sizes that `--format full` and `pmg explain` quote are measured on the Python that runs the command.
 
@@ -240,7 +242,7 @@ steps:
   - uses: actions/setup-python@v5
     with:
       python-version: "3.12"
-  - run: pip install python-memory-guardian   # add ==<version>, so that a new release does not change the result of your job
+  - run: pip install git+https://github.com/AashishTangnami/python-memory-guardian   # add @<commit>, so that a later change does not alter the result of your job
   - run: pmg check
 ```
 

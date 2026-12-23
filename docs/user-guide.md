@@ -4,7 +4,7 @@ This guide is for developers who use Python Memory Guardian (PMG) on their own c
 
 | Goal | Where |
 |---|---|
-| Install the `pmg` command and check a folder | [README](../README.md#on-the-command-line), then [check from the command line](08-project-policy.md#check-from-the-command-line) |
+| Install the `pmg` command and check a folder | [README](../README.md#quick-start), then [check from the command line](08-project-policy.md#check-from-the-command-line) |
 | Install and try the extension | [Quick start](#1-quick-start) |
 | Use the report, labels, Compare tab, run summary and settings | [Using the extension](#2-using-the-extension) |
 | Work in a container, WSL, or over SSH | [Containers and remote machines](#3-containers-and-remote-machines) |

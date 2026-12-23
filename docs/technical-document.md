@@ -934,6 +934,7 @@ Two differences between the JSON parsers are closed on the Python side: `_strict
 ├── docs/                           Technical document, user guide, rules, project policy, feature map, profile and summary schemas
 ├── examples/profiling-workloads/  Scripts to profile: generators, PyArrow, Polars, PySpark
 ├── examples/containerized-app/    Example service with Dev Container and Compose files
+├── docs/images/                   Screenshots of the report for the README, from runs of `generators.py`
 ├── images/icon.png                Marketplace icon
 ├── scripts/
 │   ├── py.js                      Cross-platform Python launcher for npm scripts
@@ -1379,7 +1380,7 @@ npm run build:report       # node scripts/build-report.js; needs npm ci
 
 `tests/client/test_report_standalone.js`, part of `npm test`, fails while the file is not the build of the current sources.
 
-The page of the package on PyPI is `README.md`. PyPI resolves no relative link, so the build writes each relative link of the README as an address in the repository at the tag `v<version>` (`[tool.hatch.metadata.hooks.fancy-pypi-readme]` in `pyproject.toml`). A link to a heading of the README itself stays as it is. The links work when the tag exists, which is the case for a release and not for a build of a branch.
+The page of the package on PyPI is `README.md`. PyPI resolves no relative link, so the build writes each relative link of the README as an address in the repository at the tag `v<version>`, and each relative image as the raw file at that tag (`[tool.hatch.metadata.hooks.fancy-pypi-readme]` in `pyproject.toml`). A link to a heading of the README itself stays as it is. The links work when the tag exists, which is the case for a release and not for a build of a branch.
 
 #### Install and run the Python package
 
@@ -1482,7 +1483,7 @@ rg -n --hidden --no-ignore -g '!**/.git/**' -g '!node_modules/**' -g '!src/rust/
 | `CHANGELOG.md` updated | it's shown on the Marketplace page |
 | Name is free | search the Marketplace for "Python Memory Guardian". Both `name` and `displayName` must be unique Marketplace-wide |
 | Icon is a PNG | `images/icon.png` (256×256 is included). SVG icons are rejected |
-| README images | must be `https://` URLs, and not SVG (except trusted badge providers). The current README has no images |
+| README images | must be `https://` URLs, and not SVG (except trusted badge providers). The README has badges from `img.shields.io`, a trusted provider, and PNG screenshots from `docs/images/`, whose relative paths `vsce` writes as addresses in the repository |
 | At most 30 `keywords` | more fails with "exceeded the number of allowed tags of 30" |
 | No packaging warnings | `npx vsce package` should print `DONE` with no `WARNING` lines |
 | VS Code API compatibility | keep `@types/vscode` pinned to the minimum `engines.vscode` version; `vsce package` checks this match |
