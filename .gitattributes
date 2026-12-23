@@ -1,0 +1,7 @@
+# A shell script must keep LF line ends, also in a Windows checkout: Git Bash, WSL and the Linux
+# containers of scripts/ci stop at a carriage return. A .cmd file keeps the line ends of Windows.
+*.sh  text eol=lf
+*.cmd text eol=crlf
+# The report page of the pip package is a build output that is committed (scripts/build-report.js). It
+# goes into the wheel as it is, and a test compares it with a new build, so its line ends stay LF.
+src/python/memory_guardian/report_page.html text eol=lf

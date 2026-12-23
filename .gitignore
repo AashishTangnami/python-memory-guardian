@@ -1,17 +1,94 @@
-/python-memory-guardian-*-source.zip
-/python-memory-guardian-*.vsix
+# Dependencies, build output and release packages
+node_modules/
+/src/python/libs/
 /src/rust/target/
-/node_modules/
 /out/
 /dist/
+/build/
 /bin/
-/src/python/libs/
-/tests/profiler/out/
-.mypy_cache
-.pmg
+*.tsbuildinfo
+*.vsix
+*.egg-info/
+*.egg
+*.tgz
+/python-memory-guardian-*-source.zip
+
+# Python environments and tool caches
+.venv/
+venv/
 __pycache__/
-/examples/profiling-workloads/**/*_output/
-# Local run output: acceptance/overhead reports (tests/acceptance) and architecture-tool snapshots
+*.pyc
+*.pyo
+*.pyd
+.ipynb_checkpoints/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.tox/
+.nox/
+.eslintcache
+
+# Profiling, acceptance runs and test coverage
+.pmg
+*.memray
+*.memray.[0-9]*
+*.events.jsonl
+*.prof
 /.validation/
+/tests/profiler/out/
+/examples/profiling-workloads/**/*_output/
+.coverage
+.coverage.*
+/htmlcov/
+/coverage/
+/coverage.xml
+/.nyc_output/
+
+# Local environment settings and credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.envrc
+.pypirc
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor, OS and local development files
+/.claude/
+**/.vscode/settings.json
+.vscode-test/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+*.log
+*.orig
+*.rej
+
+# Local trials, notes and architecture snapshots
+/example_docker_file/
 /.archify/
-/images
+/docs/todo.md
+/images/*
+!/images/icon.png
+
+# Not published yet: the PyPI upload workflow stays on the maintainer's computer until the first release.
+# Then remove this line and add the file again.
+/.github/workflows/publish-python.yml
+
+# Not needed to build, test or use PMG: kept on the maintainer's computer only.
+/MEMORY.md
+/docs/performance-rules-plan.md
+/docs/service-profiling-plan.md
+/requirements-dev.txt
+/Dockerfile
+/docker-compose.yml
+/.dockerignore
+/scripts/ci/*.sh

@@ -1,0 +1,429 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AashishTangnami/python-memory-guardian/docs/pmg-profile.schema.json",
+  "title": "Python Memory Guardian run profile",
+  "description": "Portable profile.json structure, including legacy and interrupted runs. Additional fields are allowed. An absent or null measurement is distinct from zero. The runtime parser checks references and ordering separately and passes through some metadata that this schema validates. See technical-document.md for units and examples.",
+  "type": "object",
+  "required": ["schema", "script", "python", "gil_split", "wall_s", "memory_mode", "files"],
+  "properties": {
+    "schema": { "type": "integer", "enum": [2, 3], "default": 3, "description": "The writer emits the default version. Readers require an explicit supported version." },
+    "script": { "type": "string" },
+    "python": { "type": "string" },
+    "gil_split": { "type": "boolean" },
+    "memory_mode": { "enum": ["fast", "precise", "off"] },
+    "wall_s": { "$ref": "#/$defs/nonnegative" },
+    "cpu_s": { "$ref": "#/$defs/measurement" },
+    "samples": { "$ref": "#/$defs/measurement" },
+    "interval_s": { "$ref": "#/$defs/measurement" },
+    "process_id": { "$ref": "#/$defs/optionalCount" },
+    "run": {
+      "type": ["object", "null"], "required": ["argv", "platform"],
+      "properties": {
+        "argv": { "$ref": "#/$defs/strings" },
+        "platform": { "type": "string" },
+        "started_at": { "type": ["string", "null"] },
+        "command": { "$ref": "#/$defs/optionalStrings" },
+        "cwd": { "type": ["string", "null"] },
+        "roots": { "$ref": "#/$defs/optionalStrings" },
+        "service": {
+          "type": "object",
+          "required": ["name", "entry", "call", "pid", "thread", "outcome", "skipped_concurrent_calls", "started_unix_s"],
+          "properties": {
+            "name": { "type": "string" }, "entry": { "type": "string" },
+            "call": { "$ref": "#/$defs/count" }, "pid": { "$ref": "#/$defs/count" },
+            "thread": { "type": "string" }, "outcome": { "type": "string" },
+            "skipped_concurrent_calls": { "$ref": "#/$defs/count" }, "started_unix_s": { "type": "number" }
+          }
+        }
+      }
+    },
+    "stack_sampling": {
+      "type": ["object", "null"], "required": ["active"],
+      "properties": { "active": { "type": "boolean" }, "reason": { "type": ["string", "null"] } }
+    },
+    "monitoring": {
+      "type": ["object", "null"], "required": ["requested", "active", "dropped_line_events"],
+      "properties": {
+        "requested": { "enum": ["off", "lines"] }, "active": { "type": "boolean" },
+        "reason": { "type": ["string", "null"] }, "dropped_line_events": { "$ref": "#/$defs/count" }
+      }
+    },
+    "trace_function": {
+      "type": ["object", "null"], "required": ["name", "calls", "traced_s"],
+      "properties": { "name": { "type": "string" }, "calls": { "$ref": "#/$defs/count" }, "traced_s": { "$ref": "#/$defs/nonnegative" } }
+    },
+    "per_thread_cpu": { "type": "boolean" },
+    "sleep_overhead_s": { "$ref": "#/$defs/nonnegative" },
+    "sampler_error": { "type": ["string", "null"] },
+    "frames": { "type": ["integer", "null"], "minimum": 1 },
+    "memory_attribution": { "enum": ["process-observation", null] },
+    "memory_snapshot_at_exit": { "type": ["boolean", "null"] },
+    "memory_tracing_lost_s": { "$ref": "#/$defs/measurement" },
+    "snapshots": { "$ref": "#/$defs/measurement" },
+    "snapshot_cost_s": { "$ref": "#/$defs/nonnegative" },
+    "peak_snapshots": { "$ref": "#/$defs/count" },
+    "peak_snapshot_cost_s": { "$ref": "#/$defs/nonnegative" },
+    "rss_kind": { "enum": ["current", "peak", null] },
+    "rss_start_mb": { "$ref": "#/$defs/measurement" },
+    "rss_end_mb": { "$ref": "#/$defs/measurement" },
+    "rss_peak_mb": { "$ref": "#/$defs/measurement" },
+    "peak_traced_mb": { "$ref": "#/$defs/measurement", "description": "Peak traced program memory in decimal MB." },
+    "tracemalloc_peak_mb": { "$ref": "#/$defs/measurement", "description": "Peak tracemalloc bookkeeping in decimal MB." },
+    "snapshot_kept_mb": { "$ref": "#/$defs/measurement" },
+    "unattributed_peak_mb": { "$ref": "#/$defs/measurement" },
+    "native_untraced_mb": { "$ref": "#/$defs/measurement" },
+    "native_memory": {
+      "type": ["object", "null"], "required": ["status", "reason", "rss_residual_mb"],
+      "properties": {
+        "status": { "const": "unavailable" }, "reason": { "type": "string" }, "rss_residual_mb": { "$ref": "#/$defs/measurement" }
+      }
+    },
+    "file_hashes": { "type": ["object", "null"], "additionalProperties": { "type": "string" } },
+    "files": {
+      "type": "object", "additionalProperties": {
+        "type": "object", "propertyNames": { "pattern": "^[1-9][0-9]*$" }, "additionalProperties": { "$ref": "#/$defs/line" }
+      }
+    },
+    "functions": {
+      "type": ["object", "null"], "additionalProperties": {
+        "type": "object", "additionalProperties": { "$ref": "#/$defs/function" }
+      }
+    },
+    "timeline": {
+      "type": ["array", "null"], "maxItems": 10000,
+      "items": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "$ref": "#/$defs/nonnegative" } }
+    },
+    "timeline_stacks": { "type": ["array", "null"], "items": { "type": "integer", "minimum": -1 } },
+    "stacks": {
+      "type": ["object", "null"], "required": ["frames", "samples", "dropped_s", "depth_limited"],
+      "properties": {
+        "frames": { "$ref": "#/$defs/frames" }, "samples": { "type": "array", "items": { "$ref": "#/$defs/sample" } },
+        "dropped_s": { "$ref": "#/$defs/nonnegative" }, "depth_limited": { "type": "boolean" }
+      }
+    },
+    "memory_stacks": {
+      "type": ["object", "null"], "required": ["depth", "frames", "exit"],
+      "properties": {
+        "depth": { "type": "integer", "minimum": 1 }, "frames": { "$ref": "#/$defs/frames" },
+        "peak": { "anyOf": [{ "$ref": "#/$defs/stackTable" }, { "type": "null" }] },
+        "exit": { "$ref": "#/$defs/stackTable" }
+      }
+    },
+    "largest_objects": {
+      "type": ["object", "null"], "required": ["objects", "complete"],
+      "properties": {
+        "complete": { "type": "boolean" },
+        "objects": {
+          "type": "array", "maxItems": 100,
+          "items": {
+            "type": "object", "required": ["holder", "type", "mb", "estimated"],
+            "properties": {
+              "holder": { "type": "string" }, "type": { "type": "string" }, "mb": { "$ref": "#/$defs/nonnegative" },
+              "items": { "$ref": "#/$defs/optionalCount" }, "estimated": { "type": "boolean" }
+            }
+          }
+        },
+        "max_depth": { "$ref": "#/$defs/optionalCount" }, "max_nodes": { "$ref": "#/$defs/optionalCount" },
+        "visited": { "$ref": "#/$defs/optionalCount" }, "truncated": { "type": ["boolean", "null"] },
+        "scope": { "type": ["string", "null"] }, "sizing": { "type": ["string", "null"] }
+      }
+    },
+    "memory_observations": { "type": ["array", "null"], "maxItems": 600, "items": { "$ref": "#/$defs/observation" } },
+    "gc": { "$ref": "#/$defs/gc" },
+    "diagnostics": { "$ref": "#/$defs/diagnostics" },
+    "memory_guard": { "$ref": "#/$defs/guard" },
+    "allocation_backend": { "$ref": "#/$defs/allocationBackend" }
+  },
+  "if": { "required": ["memory_snapshot_at_exit"], "properties": { "memory_snapshot_at_exit": { "const": true } } },
+  "then": { "properties": { "memory_tracing_lost_s": { "type": "null" }, "trace_function": { "type": "null" } } },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "optionalCount": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] },
+    "nonnegative": { "type": "number", "minimum": 0 },
+    "measurement": { "type": ["number", "null"], "minimum": 0 },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "optionalStrings": { "anyOf": [{ "$ref": "#/$defs/strings" }, { "type": "null" }] },
+    "identifier": { "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/count" }] },
+    "line": {
+      "type": "object",
+      "required": ["time_s", "share", "python_s", "native_s", "system_s", "samples", "rss_growth_mb", "rss_release_mb"],
+      "properties": {
+        "time_s": { "$ref": "#/$defs/nonnegative" }, "share": { "$ref": "#/$defs/nonnegative" },
+        "python_s": { "$ref": "#/$defs/nonnegative" }, "native_s": { "$ref": "#/$defs/nonnegative" },
+        "system_s": { "$ref": "#/$defs/nonnegative" }, "samples": { "$ref": "#/$defs/nonnegative" },
+        "rss_growth_mb": { "$ref": "#/$defs/nonnegative" }, "rss_release_mb": { "$ref": "#/$defs/nonnegative" },
+        "cpu_unsplit_s": { "$ref": "#/$defs/measurement" }, "line_events": { "$ref": "#/$defs/optionalCount" },
+        "alloc_mb": { "$ref": "#/$defs/measurement" }, "transient_peak_mb": { "$ref": "#/$defs/measurement" },
+        "peak_mb": { "$ref": "#/$defs/measurement" }, "end_mb": { "$ref": "#/$defs/measurement" },
+        "leak_runs": { "$ref": "#/$defs/measurement" }, "func_line": { "$ref": "#/$defs/measurement" },
+        "profiler_mb": { "$ref": "#/$defs/measurement" }, "scope": { "type": ["string", "null"] },
+        "assigns": { "$ref": "#/$defs/optionalStrings" }, "calls": { "$ref": "#/$defs/optionalStrings" },
+        "held_by": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object", "required": ["holder", "type", "items", "matching"],
+            "properties": {
+              "holder": { "type": "string" }, "type": { "type": "string" },
+              "items": { "$ref": "#/$defs/nonnegative" }, "matching": { "$ref": "#/$defs/nonnegative" }
+            }
+          }
+        },
+        "retention": {
+          "type": ["object", "null"], "required": ["snapshots", "rises", "releases", "growth_mb", "observed_s", "points"],
+          "properties": {
+            "snapshots": { "$ref": "#/$defs/nonnegative" }, "rises": { "$ref": "#/$defs/nonnegative" },
+            "releases": { "$ref": "#/$defs/nonnegative" }, "growth_mb": { "type": "number" },
+            "observed_s": { "$ref": "#/$defs/nonnegative" }, "peak_mb": { "$ref": "#/$defs/measurement" },
+            "points": { "type": "array", "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/nonnegative" } } }
+          }
+        }
+      }
+    },
+    "function": {
+      "type": "object", "required": ["name", "time_s", "python_s", "native_s", "system_s", "peak_mb"],
+      "properties": {
+        "name": { "type": "string" }, "time_s": { "$ref": "#/$defs/nonnegative" },
+        "python_s": { "$ref": "#/$defs/nonnegative" }, "native_s": { "$ref": "#/$defs/nonnegative" },
+        "system_s": { "$ref": "#/$defs/nonnegative" }, "peak_mb": { "$ref": "#/$defs/nonnegative" },
+        "alloc_mb": { "$ref": "#/$defs/measurement" }, "transient_peak_mb": { "$ref": "#/$defs/measurement" },
+        "rss_growth_mb": { "$ref": "#/$defs/measurement" }, "profiler_mb": { "$ref": "#/$defs/measurement" },
+        "end_line": { "$ref": "#/$defs/measurement" }
+      }
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "line", "name", "first_line", "user"],
+        "properties": {
+          "file": { "type": "string" }, "name": { "type": "string" }, "user": { "type": "boolean" },
+          "line": { "type": "integer", "minimum": 0 }, "first_line": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "sample": {
+      "type": "object", "required": ["thread", "thread_name", "frames", "python_s", "native_s", "system_s", "unsplit_s", "samples"],
+      "properties": {
+        "thread": { "type": "string" }, "thread_name": { "type": "string" },
+        "frames": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/count" } },
+        "python_s": { "$ref": "#/$defs/nonnegative" }, "native_s": { "$ref": "#/$defs/nonnegative" },
+        "system_s": { "$ref": "#/$defs/nonnegative" }, "unsplit_s": { "$ref": "#/$defs/nonnegative" },
+        "samples": { "$ref": "#/$defs/nonnegative" }, "alloc_bytes": { "$ref": "#/$defs/measurement" }
+      }
+    },
+    "stackTable": {
+      "type": "object", "required": ["t", "total_bytes", "other_bytes", "stacks"],
+      "properties": {
+        "t": { "$ref": "#/$defs/nonnegative" }, "total_bytes": { "$ref": "#/$defs/nonnegative" },
+        "other_bytes": { "$ref": "#/$defs/nonnegative" },
+        "stacks": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["frames", "bytes", "truncated"],
+            "properties": {
+              "frames": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/count" } },
+              "bytes": { "$ref": "#/$defs/nonnegative" }, "truncated": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "observation": {
+      "type": "object", "required": ["t", "traced_bytes", "traced_growth_bytes", "transient_bytes", "rss_bytes", "rss_change_bytes", "bookkeeping_bytes"],
+      "properties": {
+        "t": { "$ref": "#/$defs/nonnegative" }, "traced_bytes": { "$ref": "#/$defs/measurement" },
+        "traced_growth_bytes": { "$ref": "#/$defs/measurement" }, "transient_bytes": { "$ref": "#/$defs/measurement" },
+        "rss_bytes": { "$ref": "#/$defs/measurement" }, "rss_change_bytes": { "type": ["number", "null"] },
+        "bookkeeping_bytes": { "$ref": "#/$defs/measurement" }
+      }
+    },
+    "gc": {
+      "type": ["object", "null"],
+      "required": ["supported", "events", "dropped_events", "total_collections", "total_pause_s", "collected", "uncollectable"],
+      "properties": {
+        "supported": { "type": "boolean" }, "total_pause_s": { "$ref": "#/$defs/nonnegative" },
+        "dropped_events": { "$ref": "#/$defs/count" }, "total_collections": { "$ref": "#/$defs/count" },
+        "collected": { "$ref": "#/$defs/count" }, "uncollectable": { "$ref": "#/$defs/count" },
+        "events": {
+          "type": "array", "maxItems": 10000,
+          "items": {
+            "type": "object", "required": ["t", "duration_s", "generation", "collected", "uncollectable", "thread"],
+            "properties": {
+              "t": { "$ref": "#/$defs/nonnegative" }, "duration_s": { "$ref": "#/$defs/nonnegative" },
+              "generation": { "$ref": "#/$defs/count" }, "collected": { "$ref": "#/$defs/count" },
+              "uncollectable": { "$ref": "#/$defs/count" }, "thread": { "$ref": "#/$defs/identifier" },
+              "process": { "$ref": "#/$defs/optionalCount" }, "traced_bytes": { "$ref": "#/$defs/measurement" }
+            }
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object", "required": ["file", "line", "function"],
+      "properties": { "file": { "type": "string" }, "line": { "$ref": "#/$defs/count" }, "function": { "type": "string" } }
+    },
+    "diagnostics": {
+      "type": ["object", "null"],
+      "required": ["schema", "instrumentation", "trace_path", "events", "findings", "dropped_events", "scan_limits", "capabilities"],
+      "properties": {
+        "schema": { "const": 1 }, "instrumentation": { "const": "cooperative" },
+        "trace_path": { "type": ["string", "null"] }, "trace_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "dropped_events": { "$ref": "#/$defs/count" }, "dropped_findings": { "$ref": "#/$defs/optionalCount" },
+        "dropped_labels": { "$ref": "#/$defs/optionalCount" },
+        "scan_limits": {
+          "type": "object", "required": ["max_nodes", "max_depth"],
+          "properties": { "max_nodes": { "$ref": "#/$defs/count" }, "max_depth": { "$ref": "#/$defs/count" } }
+        },
+        "capabilities": {
+          "type": "object", "additionalProperties": {
+            "type": "object", "required": ["status", "reason"],
+            "properties": { "status": { "enum": ["supported", "partial", "unavailable"] }, "reason": { "type": "string" } }
+          }
+        },
+        "events": {
+          "type": "array", "maxItems": 100000,
+          "items": {
+            "type": "object", "required": ["id", "t", "pid", "thread", "actor_kind", "actor_id", "source", "stack", "category", "payload"],
+            "properties": {
+              "id": { "$ref": "#/$defs/identifier" }, "t": { "$ref": "#/$defs/nonnegative" },
+              "pid": { "$ref": "#/$defs/count" }, "thread": { "$ref": "#/$defs/identifier" },
+              "task": { "anyOf": [{ "$ref": "#/$defs/identifier" }, { "type": "null" }] },
+              "actor_kind": { "type": "string" }, "actor_id": { "$ref": "#/$defs/identifier" },
+              "source": { "anyOf": [{ "$ref": "#/$defs/source" }, { "type": "null" }] },
+              "stack": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/source" } },
+              "category": { "type": "string" }, "payload": { "type": "object" }
+            }
+          }
+        },
+        "findings": {
+          "type": "array", "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "required": ["id", "category", "severity", "confidence", "status", "source", "workload", "evidence", "reproduction", "summary"],
+            "properties": {
+              "id": { "type": "string" }, "category": { "type": "string" },
+              "severity": { "enum": ["error", "warning", "information", "hint"] }, "confidence": { "enum": ["high", "medium", "low"] },
+              "status": { "enum": ["measured", "confirmed", "potential", "projected"] },
+              "source": { "anyOf": [{ "$ref": "#/$defs/source" }, { "type": "null" }] },
+              "workload": {}, "summary": { "type": "string" },
+              "evidence": {
+                "type": "object", "properties": { "event_ids": { "type": ["array", "null"], "items": { "$ref": "#/$defs/identifier" } } }
+              },
+              "reproduction": {
+                "type": "object", "required": ["command", "trace_path"],
+                "properties": {
+                  "command": { "anyOf": [{ "type": ["string", "null"] }, { "$ref": "#/$defs/strings" }] },
+                  "trace_path": { "type": ["string", "null"] }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "guard": {
+      "type": ["object", "null"],
+      "required": ["status", "budget_bytes", "reserve_bytes", "stop_reason", "scope", "supervisor_pid", "profiled_pid",
+        "child_exit_code", "peak_root_rss_bytes", "peak_group_rss_bytes", "last_available_bytes", "last_group_rss_bytes",
+        "poll_interval_s", "coverage", "hard_limit", "initial_memory", "notes"],
+      "properties": {
+        "status": { "enum": ["completed", "stopped"] },
+        "budget_bytes": { "type": "integer", "minimum": 67108864, "maximum": 9007199254740991 },
+        "reserve_bytes": { "$ref": "#/$defs/count" },
+        "scope": { "enum": ["process_group", "profiled_process"] },
+        "supervisor_pid": { "$ref": "#/$defs/count" }, "profiled_pid": { "$ref": "#/$defs/count" },
+        "child_exit_code": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "peak_root_rss_bytes": { "$ref": "#/$defs/optionalCount" }, "peak_group_rss_bytes": { "$ref": "#/$defs/optionalCount" },
+        "last_available_bytes": { "$ref": "#/$defs/count" }, "last_group_rss_bytes": { "$ref": "#/$defs/count" },
+        "poll_interval_s": { "type": "number", "exclusiveMinimum": 0 }, "coverage": { "const": "partial" },
+        "hard_limit": { "enum": ["RLIMIT_AS", null] }, "hard_limit_bytes": { "$ref": "#/$defs/optionalCount" },
+        "supervisor_peak_rss_bytes": { "$ref": "#/$defs/optionalCount" },
+        "initial_memory": {
+          "type": "object",
+          "required": ["available_bytes", "total_bytes", "host_available_bytes", "container_available_bytes", "container_status"],
+          "properties": {
+            "available_bytes": { "$ref": "#/$defs/count" }, "total_bytes": { "$ref": "#/$defs/count" },
+            "host_available_bytes": { "$ref": "#/$defs/count" }, "container_available_bytes": { "$ref": "#/$defs/optionalCount" },
+            "container_status": { "type": "string" }
+          }
+        },
+        "notes": { "type": "array", "maxItems": 20, "items": { "type": "string" } },
+        "raw_artifacts": {
+          "type": ["array", "null"], "maxItems": 64,
+          "items": {
+            "type": "object", "required": ["path", "bytes", "integrity"],
+            "properties": { "path": { "type": "string" }, "bytes": { "$ref": "#/$defs/count" }, "integrity": { "const": "unverified" } }
+          }
+        },
+        "stop_reason": { "type": ["string", "null"] }
+      },
+      "if": { "properties": { "status": { "const": "completed" } } },
+      "then": { "properties": { "stop_reason": { "type": "null" } } },
+      "else": {
+        "properties": {
+          "stop_reason": { "anyOf": [{ "enum": ["rss_budget", "system_reserve", "interrupted"] }, { "type": "string", "pattern": "^observation_unavailable: " }] }
+        }
+      }
+    },
+    "allocationBackend": {
+      "type": ["object", "null"], "required": ["backend", "available"],
+      "properties": { "backend": { "enum": ["sampled", "memray"] }, "available": { "type": "boolean" } },
+      "if": { "properties": { "available": { "const": true } } },
+      "then": {
+        "required": ["domain_totals_additive", "availability", "files"],
+        "properties": {
+          "backend": { "const": "memray" }, "domain_totals_additive": { "const": false },
+          "availability": { "type": "object", "additionalProperties": { "type": "string" } },
+          "files": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/capture" } }
+        }
+      },
+      "else": {
+        "anyOf": [
+          { "required": ["reason"], "properties": { "reason": { "type": "string" } } },
+          { "required": ["errors"], "properties": { "backend": { "const": "memray" }, "errors": { "type": "array", "minItems": 1 } } }
+        ]
+      }
+    },
+    "capture": {
+      "type": "object", "required": ["process_id", "artifact", "sites"],
+      "properties": {
+        "process_id": { "$ref": "#/$defs/count" },
+        "artifact": {
+          "type": "object", "required": ["path", "sha256", "bytes", "format"],
+          "properties": {
+            "path": { "type": "string" }, "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "bytes": { "$ref": "#/$defs/count" }, "format": { "const": "memray_all_allocations" }
+          }
+        },
+        "python_allocator_requests_traced": { "type": "boolean" }, "summary_complete": { "type": "boolean" },
+        "omitted_site_allocation_count": { "$ref": "#/$defs/count" }, "omitted_site_requested_bytes": { "$ref": "#/$defs/count" },
+        "sites": { "type": "array", "maxItems": 2048, "items": { "$ref": "#/$defs/site" } }
+      }
+    },
+    "allocationFrame": {
+      "type": "object", "required": ["file", "line", "function"],
+      "properties": { "file": { "type": "string" }, "line": { "$ref": "#/$defs/optionalCount" }, "function": { "type": "string" } }
+    },
+    "allocationStack": { "type": ["array", "null"], "maxItems": 64, "items": { "$ref": "#/$defs/allocationFrame" } },
+    "site": {
+      "type": "object",
+      "required": ["process_id", "thread_id", "domain", "scope", "requested_bytes", "allocation_count", "outstanding_at_capture_end_bytes",
+        "outstanding_at_capture_end_blocks", "allocation_timestamp_ns", "source", "python_stack", "native_stack"],
+      "properties": {
+        "process_id": { "$ref": "#/$defs/count" }, "thread_id": { "$ref": "#/$defs/count" },
+        "domain": { "enum": ["python_allocator", "system_allocator", "interpreter_arena"] },
+        "scope": { "enum": ["target", "profiler", "external"] },
+        "requested_bytes": { "$ref": "#/$defs/count" }, "allocation_count": { "$ref": "#/$defs/count" },
+        "outstanding_at_capture_end_bytes": { "$ref": "#/$defs/count" }, "outstanding_at_capture_end_blocks": { "$ref": "#/$defs/count" },
+        "allocation_timestamp_ns": { "type": "null" },
+        "source": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/allocationFrame", "type": "object", "required": ["role"],
+              "properties": { "role": { "enum": ["allocation_frame", "traced_user_callsite"] } } }
+          ]
+        },
+        "python_stack": { "$ref": "#/$defs/allocationStack" }, "native_stack": { "$ref": "#/$defs/allocationStack" }
+      }
+    }
+  }
+}

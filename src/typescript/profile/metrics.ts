@@ -21,6 +21,40 @@ export function processResidualMb(p: Profile): number | null {
     && (p.native_untraced_mb ?? 0) > 0 ? p.native_untraced_mb! : null;
 }
 
+/** Memory that the process still holds at exit although Python freed it: see allocatorRetention. */
+export interface AllocatorRetention { keptMb: number; freedMb: number; heldAtExitMb: number; }
+
+/**
+ * Precise mode, whole run: process memory at exit stays far above its start, beyond what Python still
+ * holds, twice the tracer's bookkeeping and the memory its snapshots left resident (the same allowance as
+ * the RSS residual), although Python freed most of what it had traced. The
+ * memory allocator (pymalloc arenas, the C library's heap) keeps freed memory for reuse instead of
+ * returning it to the system. Only a run with an exit snapshot and current RSS readings can show this;
+ * otherwise null. The thresholds keep it to cases of at least 50 MB.
+ */
+export function allocatorRetention(p: Profile): AllocatorRetention | null {
+  if (!hasExitSnapshot(p) || !p.memory_stacks || p.rss_kind !== 'current') return null;
+  const start = p.rss_start_mb, end = p.rss_end_mb, peak = p.peak_traced_mb;
+  // An older profile does not record the snapshot memory, so the profiler's share is unknown.
+  if (start == null || end == null || peak == null || p.snapshot_kept_mb == null) return null;
+  const held = p.memory_stacks.exit.total_bytes / 1e6;
+  const kept = end - start - held - 2 * (p.tracemalloc_peak_mb ?? 0) - p.snapshot_kept_mb;
+  const freed = peak - held;
+  if (kept < 50 || freed < 50 || held > kept / 2) return null;
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  return { keptMb: r1(kept), freedMb: r1(freed), heldAtExitMb: r1(held) };
+}
+
+/** The advice for allocatorRetention, shared by the report and summary.json. */
+export function allocatorRetentionAdvice(a: AllocatorRetention): string {
+  return `Process memory at exit is ${a.keptMb} MB above its start beyond what Python still holds (${a.heldAtExitMb} MB) `
+    + `and the profiler's bookkeeping, although Python freed ${a.freedMb} MB it had traced: the memory allocator keeps freed `
+    + 'memory for reuse instead of returning it to the system. The process can reuse it, but it counts toward container '
+    + 'and worker memory limits. Lower the peak first (process the data in batches or streams); in a long-running Linux '
+    + 'service, also try MALLOC_ARENA_MAX=2 for a multi-threaded program, jemalloc (LD_PRELOAD), or recycling workers '
+    + '(for example gunicorn --max-requests).';
+}
+
 /** Keep bounded warm-up followed by a plateau separate from recent sustained growth. */
 export function retentionGrowing(points: [number, number][]): boolean {
   if (points.length < 4) return false;

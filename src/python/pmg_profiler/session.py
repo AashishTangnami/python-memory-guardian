@@ -1,13 +1,16 @@
 """One profiling session: it creates the parts and owns start() and stop()."""
 from __future__ import annotations
 
+from copy import deepcopy
 import os
+import sys
 import time
 import tracemalloc
 
 from .common import UserFiles
 from .gc_recorder import GCRecorder
 from .line_monitor import LineMonitor
+from .measurements import Measurements
 from .memory import MemoryTracker
 from .report import build_report
 from .retention import Retention
@@ -19,7 +22,7 @@ from .trace_function import TraceFunction
 
 
 class Profiler:
-    def __init__(self, root: str, interval: float, memory: str, frames: int = 2,
+    def __init__(self, root, interval: float, memory: str, frames: int = 4,
                  monitoring: str = 'off', trace_function: str | None = None):
         self.interval = interval
         self.mode = memory
@@ -91,5 +94,32 @@ class Profiler:
         if self.mode != "off":
             self.largest = self.retention.largest_objects(main_globals)
 
+    def measurements(self, script: str) -> Measurements:
+        """Detach the stopped run after the caller has supplied service and diagnostic metadata."""
+        samples = self.sampler.measurements()
+        memory = self.memory.measurements(samples.rss_kind, samples.rss_max, self.rss0, self.sources.function_at)
+        events = self.monitor.events.copy()
+        locations = memory.locations(samples.lines, events)
+        symbols, hashes = self.sources.evidence(locations, samples.user_stack_files())
+        run = {"argv": self.argv.copy(), "started_at": self.started_at, "platform": sys.platform,
+               "command": self.command.copy(), "cwd": self.cwd,
+               "roots": [r.rstrip(os.sep) or os.sep for r in self.users.roots]}
+        if getattr(self, "service", None):
+            run["service"] = deepcopy(self.service)
+        return Measurements(
+            script=os.path.abspath(script), python="%d.%d.%d" % sys.version_info[:3],
+            process_id=os.getpid(), run=run, wall=self.wall, cpu=self.cpu, interval=self.interval,
+            mode=self.mode, frames=self.frames, rss0=self.rss0, rss1=self.rss1,
+            trace_function=self.trace_function, trace_calls=self.trace.calls,
+            memory_snapshot_at_exit=self.memory_snapshot_at_exit, samples=samples, memory=memory,
+            monitoring={"requested": self.monitor.requested, "active": self.monitor.enabled,
+                        "reason": self.monitor.reason, "dropped_line_events": self.monitor.dropped},
+            line_events=events, locations=locations, symbols=symbols, hashes=hashes,
+            timeline=tuple(self.timeline.points), timeline_keys=tuple(self.timeline.keys),
+            memory_observations=deepcopy(self.timeline.memory_observations), holders=deepcopy(self.holders),
+            largest=deepcopy(self.largest), gc=deepcopy(self.gc_recorder.report()),
+            diagnostics=deepcopy(self.diagnostics),
+        )
+
     def report(self, script: str) -> dict:
-        return build_report(self, script)
+        return build_report(self.measurements(script))

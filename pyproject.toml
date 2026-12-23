@@ -1,3 +1,104 @@
+# The pip package: the static check, the profiler and the `pmg` command (docs/technical-document.md,
+# "The Python package"). Build it with `npm run build:python`. The VS Code extension does not use this
+# file: it ships the same sources from src/python (.vscodeignore).
+[build-system]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=23.2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "python-memory-guardian"
+dynamic = ["version", "readme"]
+description = "Static checks and a profiler for Python code that uses too much memory or time."
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Aashish Tangnami" }]
+keywords = ["python", "memory", "cpython", "performance", "profiler", "memory-leak", "static-analysis", "linter"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: System :: Monitoring",
+]
+# None: the check command and the profiler use the standard library only.
+dependencies = []
+
+[project.optional-dependencies]
+# `pmg lsp`, the language server. The extension does not use this extra: it bundles the versions
+# pinned in requirements.txt into src/python/libs.
+lsp = ["pygls>=2.1.1,<3", "lsprotocol>=2025.0.0"]
+# `pmg profile --allocation-backend memray`. Memray has no Windows build.
+memray = ["memray>=1.20; sys_platform == 'darwin' or sys_platform == 'linux'"]
+
+[project.urls]
+Homepage = "https://github.com/AashishTangnami/python-memory-guardian#readme"
+Repository = "https://github.com/AashishTangnami/python-memory-guardian"
+Issues = "https://github.com/AashishTangnami/python-memory-guardian/issues"
+Changelog = "https://github.com/AashishTangnami/python-memory-guardian/blob/main/CHANGELOG.md"
+
+[project.scripts]
+pmg = "memory_guardian.cli:main"
+
+[tool.hatch.version]
+path = "src/python/memory_guardian/__init__.py"
+
+# The page on PyPI is README.md. Its links are relative, which GitHub and the Marketplace resolve and
+# PyPI does not, so the build points each one at the same file under the tag of this version. A link
+# to a heading of the page itself (#...) stays as it is. $HFPR_VERSION is the version of the package.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '!\[([^\]]*)\]\((?!https?://)([^)\s]+)\)'
+replacement = '![\1](https://raw.githubusercontent.com/AashishTangnami/python-memory-guardian/v$HFPR_VERSION/\2)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(?<!!)\[([^\]]+)\]\((?!https?://|mailto:|#)([^)\s]+)\)'
+replacement = '[\1](https://github.com/AashishTangnami/python-memory-guardian/blob/v$HFPR_VERSION/\2)'
+
+# What is installed, each at the top of site-packages: the memory_guardian package, and beside it the
+# profiler under the names it has in src/python, because pmg_profile.py is run as a file and user code
+# imports pmg_diagnostics by that name. The two launchers of the extension (guardian_server.py,
+# pmg_check.py), _vendor.py and libs/ stay out: `pmg` replaces the launchers, and the lsp extra replaces
+# the bundled packages.
+[tool.hatch.build.targets.wheel]
+only-include = [
+    "src/python/memory_guardian",
+    "src/python/pmg_profiler",
+    "src/python/pmg_service",
+    "src/python/pmg_profile.py",
+    "src/python/pmg_diagnostics.py",
+]
+sources = ["src/python"]
+
+# The source package holds the same files at their repository paths, so a wheel built from it is the
+# same wheel. hatchling adds pyproject.toml and LICENSE. README.md is named here because the readme
+# hook reads it, and hatchling adds only a readme that [project] names.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/python/memory_guardian",
+    "src/python/pmg_profiler",
+    "src/python/pmg_service",
+    "src/python/pmg_profile.py",
+    "src/python/pmg_diagnostics.py",
+    "CHANGELOG.md",
+    "README.md",
+]
+
 [tool.ruff]
 target-version = "py39"
 extend-exclude = ["src/python/libs", ".validation", "tests/profiler/out"]
@@ -12,4 +113,6 @@ select = ["E9", "F401", "F63", "F7", "F82"]
 "tests/fixtures/static/list_once_cases.py" = ["F821"]
 "tests/fixtures/static/static_semantics_cases.py" = ["F821"]
 "tests/fixtures/static/native_patterns.py" = ["F401"]
+"tests/fixtures/static/new_rules_cases.py" = ["F821"]
 "tests/fixtures/static/sample.py" = ["F401"]
+"tests/fixtures/static/scope_cases.py" = ["F821"]

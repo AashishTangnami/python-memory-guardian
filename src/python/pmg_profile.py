@@ -55,6 +55,14 @@ from __future__ import annotations
 import os
 import sys
 
+# Installed with pip, this file is in site-packages. Python puts the folder of the file it runs first on
+# sys.path, so site-packages would come before the standard library for the profiled program, and a
+# package there with the name of a standard-library module would be imported in its place. That folder
+# is on sys.path a second time, at its usual place, so the first copy goes. In a checkout or a staged
+# copy (.pmg) the folder is on sys.path once and stays, so the program can import pmg_diagnostics.
+if len(sys.path) > 1 and os.path.realpath(sys.path[0]) in {os.path.realpath(p) for p in sys.path[1:] if p}:
+    del sys.path[0]
+
 from pmg_profiler.cli import parse_args
 from pmg_profiler.common import register_entry_point
 from pmg_profiler.runner import run

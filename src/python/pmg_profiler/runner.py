@@ -1,33 +1,32 @@
-"""Run the target: guard and allocation setup, the profiling session, and the final report."""
+"""Process orchestration for the profiler CLI. Keep exec here to preserve traceback depth."""
 from __future__ import annotations
 
 import atexit
-from importlib.machinery import SourceFileLoader
 import os
+import signal
 import sys
 import threading
-import time
-import tokenize
-import types
 
+from .backends import prepare_capture
 from .cli import Options
-from .common import check_output_folder, register_helper, write_json_atomic
-from .session import Profiler
+from .common import check_output_folder, print_summary, write_json_atomic
+from .target import resolve_target
 
 
-def address_space_bytes() -> int:
-    """Linux: this process's mapped virtual address space (/proc/self/statm), or 0 if unreadable."""
-    try:
-        with open('/proc/self/statm') as statm:
-            return int(statm.readline().split()[0]) * os.sysconf('SC_PAGE_SIZE')
-    except (OSError, ValueError, IndexError):
-        return 0
+class Terminated(BaseException):
+    """SIGTERM (for example `docker stop`) while the target runs: stop it and write the profile."""
+
+
+def _on_sigterm(_signal, _frame):
+    raise Terminated
 
 
 def run(options: Options, entry_point: str) -> int:
     """entry_point: the absolute path of pmg_profile.py, which the guard relaunches and the run records."""
     ns, script_args, arguments, fail = options
-    script = os.path.abspath(script_args[0])
+    module = ns.module
+    # With -m, the script is known only after the module is found; the guard reports the module name.
+    script = module if module else os.path.abspath(script_args[0])
     out = os.path.abspath(ns.out)  # Target code may change the working directory.
     try:
         check_output_folder(out if not ns._guard_child else ns._guard_output)
@@ -44,80 +43,40 @@ def run(options: Options, entry_point: str) -> int:
     if ns._guard_child:
         out = os.path.abspath(ns._guard_output)
         if sys.platform.startswith('linux'):
-            import resource
-            _, hard = resource.getrlimit(resource.RLIMIT_AS)
-            limit = min(ns._guard_budget, hard) if hard != resource.RLIM_INFINITY else ns._guard_budget
-            # A free-threaded build's mimalloc reserves about 1 GiB of address space at startup. A limit
-            # at or near the space already mapped refuses new mappings (the sampler's thread stack first)
-            # long before RSS reaches the budget. Below twice that space it is not applied; the polled
-            # RSS budget still holds and hard_limit stays null.
-            if address_space_bytes() * 2 <= limit:
-                resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
-                write_json_atomic(out + '.limit.json', {'hard_limit': 'RLIMIT_AS', 'bytes': limit})
-    capture_id = str(time.time_ns())
-    allocations = None
-    if ns.allocation_backend == 'memray':
-        from .allocations import AllocationRecorder, AllocationBackendUnavailable
-        try:
-            # Distinct artifacts preserve saved baselines and avoid stale fork
-            # captures from a previous invocation with the same output path.
-            allocations = AllocationRecorder(out + '.' + capture_id + '.memray',
-                                             ns.root or os.path.dirname(script),
-                                             trace_python_allocators=ns.allocation_detail == 'full')
-        except AllocationBackendUnavailable as error:
-            fail(str(error))
-    prof = Profiler(ns.root or os.path.dirname(script), ns.interval, ns.memory, ns.frames,
-                    ns.monitoring, ns.trace_function.strip() if ns.trace_function else None)
-    if ns.diagnostics:
-        import pmg_diagnostics  # Load the helper before adding the target's import directory.
-        register_helper(pmg_diagnostics.__file__)
-    prof.argv = list(script_args[1:])
-    prof.command = [sys.executable, entry_point] + arguments
-    if ns._guard_child:
-        prof.command = ns._guard_command
-    sys.argv = [script] + script_args[1:]
-    sys.path.insert(0, os.path.dirname(script))
+            from .guard import apply_child_limit
+            apply_child_limit(out, ns._guard_budget)
+
+    try:
+        target = resolve_target(script, module, ns.root)
+    except (ImportError, ValueError) as error:
+        fail(str(error))
+    command = ns._guard_command if ns._guard_child else [sys.executable, entry_point] + arguments
+    capture = prepare_capture(options, target.roots, out, command)
+    target.install_arguments(script_args[1:])
     code = 0
-    if allocations is not None:
-        allocations.start()
-    prof.start()
-    diagnostics = None
-    if ns.diagnostics:
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        diagnostics = pmg_diagnostics.install(trace_path=out + '.' + capture_id + '.events.jsonl',
-                                             workload={'argv': prof.argv, 'script': script,
-                                                       'command': prof.command, 'cwd': prof.cwd})
+    try:
+        # A handler that the target installs later replaces this one, and decides itself.
+        signal.signal(signal.SIGTERM, _on_sigterm)
+    except (ValueError, OSError):       # not the main thread, or no SIGTERM on this platform
+        pass
+    capture.start(target.script)
     main_globals = None
 
     def finish():
-        if diagnostics is not None:
-            prof.diagnostics = pmg_diagnostics.uninstall()
-        prof.stop(main_globals)
-        if allocations is not None:
-            allocations.stop()
+        try:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)   # a second SIGTERM must not lose the profile
+        except (ValueError, OSError):
+            pass
+        capture.stop(main_globals)
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        report = prof.report(script)
-        report['allocation_backend'] = (allocations.report() if allocations is not None else
-            {'backend': 'sampled', 'available': False,
-             'reason': 'sampling and tracemalloc snapshots do not record allocator request events'})
-        if allocations is not None:
-            report['native_memory']['reason'] = (
-                'RSS residual is not native allocation evidence; optional allocator capture '
-                'is reported separately with its coverage and availability.')
-        write_json_atomic(out, report)
+        write_json_atomic(out, capture.report(target.script))
         sys.stderr.write(f"[pmg] profile written to {out}\n")
+        if not ns._guard_child:         # a guarded run: the supervisor prints it, for the final profile
+            print_summary(out)
 
     try:
-        # Keep the target namespace alive through non-daemon worker shutdown.
-        # runpy restores __main__ too early for late worker pickle/module access.
-        target_module = types.ModuleType('__main__')
-        target_module.__file__ = script
-        target_module.__cached__ = None
-        target_module.__loader__ = SourceFileLoader('__main__', script)
-        main_globals = target_module.__dict__
-        sys.modules['__main__'] = target_module
-        with tokenize.open(script) as source:
-            target_code = compile(source.read(), script, 'exec')
+        # No wrapper around exec: launcher frames consume the target's tracemalloc depth.
+        target_code, main_globals = target.load_main()
         exec(target_code, main_globals)
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
@@ -125,6 +84,8 @@ def run(options: Options, entry_point: str) -> int:
             print(e.code, file=sys.stderr)
     except KeyboardInterrupt:
         code = 130                                    # Ctrl+C: still write what we have
+    except Terminated:
+        code = 143                                    # SIGTERM (docker stop): the same, with 128 + 15
     except BaseException:
         import traceback
         traceback.print_exc()
@@ -134,7 +95,7 @@ def run(options: Options, entry_point: str) -> int:
         if main_globals is not None:
             main_globals.pop('__file__', None)
             main_globals.pop('__cached__', None)
-        if code != 130 and any(t is not threading.current_thread() and not t.daemon
+        if code not in (130, 143) and any(t is not threading.current_thread() and not t.daemon
                                for t in threading.enumerate()):
             # Let Python perform its normal executor/thread shutdown before the
             # final snapshot. Joining here would deadlock idle executor workers,

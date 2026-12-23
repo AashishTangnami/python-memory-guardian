@@ -57,7 +57,7 @@ pub(crate) fn classify<'t>(fn_node: Node<'t>, idx: &Index<'t>, src: &[u8], seen:
         }
     }
     for call in calls {
-        let Some(f) = field(call, "function") else { continue };
+        let Some(f) = callee(call) else { continue };
         let q = qualname(f, src, &idx.imports).unwrap_or_default();
         if IO_NAMES.contains(&q.as_str()) || IO_PREFIXES.iter().any(|p| q.starts_with(p))
             || IO_ATTRS.contains(&attr_name(f, src))

@@ -9,6 +9,12 @@ import { checkRealFolder, notAFolder } from "./pmgFolder";
 /** The Python helpers and language server, relative to the installed extension. */
 export const PYTHON_DIR = "src/python";
 
+/**
+ * The interpreter probe, relative to PYTHON_DIR. It is inside the static-analysis package, but it is one
+ * file that imports nothing from that package, so a container gets it alone, staged as `probe.py`.
+ */
+export const PROBE = path.join("memory_guardian", "probe.py");
+
 /** The part of the extension context that staging needs. */
 export interface ExtensionPaths { asAbsolutePath(relativePath: string): string; }
 
@@ -20,12 +26,14 @@ const STALE_HELPERS = ["pmg_allocations.py", "pmg_guard.py"];
 /**
  * Copy a helper script (probe.py / pmg_profile.py) into <root>/.pmg/ so a container
  * that bind-mounts the project can run it. Returns the host path of the copy.
+ * `name` is the path of the copy below .pmg; `source` is the helper's path below PYTHON_DIR when the
+ * two differ, as for the probe.
  * A symbolic link (or a file) at .pmg is refused: staging through it would write outside the project.
  * Anything but a plain file with one link in place of the helper (a symbolic link, a hard link, a pipe
  * that would block the read) is removed, never read or written through.
  */
-export function stageHelper(ctx: ExtensionPaths, root: string, name: string): string {
-  const src = ctx.asAbsolutePath(path.join(PYTHON_DIR, name));
+export function stageHelper(ctx: ExtensionPaths, root: string, name: string, source: string = name): string {
+  const src = ctx.asAbsolutePath(path.join(PYTHON_DIR, source));
   const dir = path.join(root, ".pmg");
   const dst = path.join(dir, name);
   checkRealFolder(dir);

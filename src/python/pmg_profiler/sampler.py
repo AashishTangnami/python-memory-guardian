@@ -8,6 +8,7 @@ import time
 from typing import Callable
 
 from .common import UserFiles
+from .measurements import SampledLine, Samples
 from .memory import MemoryTracker
 from .system import free_threaded_build, gil_enabled, make_rss_reader, thread_cpu_clock
 
@@ -47,6 +48,9 @@ class Sampler:
         self.stack_dropped_s = 0.0
         self.stack_depth_limited = False
         self.sampler_error: str | None = None
+        # Service mode samples only some threads (the calling thread and threads started during the
+        # call); None samples every thread, as for a script.
+        self.only_threads: Callable[[int], bool] | None = None
         # Reading another thread's frames is safe only while this thread holds the GIL, because the
         # owner cannot run and change them. A free-threaded build gives no such guarantee: the owner
         # keeps running, and f_lineno/f_back read memory it changes or frees (measured: crashes in
@@ -63,6 +67,20 @@ class Sampler:
     def stop(self):
         self._stop.set()
         self._thread.join()
+
+    def measurements(self) -> Samples:
+        """Copy counters after the thread stops. Never retain clocks or executable code in a report."""
+        return Samples(
+            lines={loc: SampledLine(s.python_s, s.native_s, s.system_s, s.cpu_s, s.samples,
+                                    s.rss_up, s.rss_down, s.func) for loc, s in self.lines.items()},
+            codes=tuple(code[:4] for code in self._codes),
+            stack_totals={key: tuple(values) for key, values in self.stack_totals.items()},
+            stack_dropped_s=self.stack_dropped_s, stack_depth_limited=self.stack_depth_limited,
+            stacks_reason=self.stacks_reason, split=self.split,
+            per_thread_cpu=any(c is not None for c in self._clocks.values()),
+            sleep_overhead=self.sleep_overhead, count=self.samples,
+            rss_kind=self.rss_kind, rss_max=self.rss_max, error=self.sampler_error,
+        )
 
     def _code(self, co):
         """Per-code facts, computed once: (display file, qualname, first line, is_user, id).
@@ -187,8 +205,9 @@ class Sampler:
                 current_frames = sys._current_frames()
             else:
                 names, current_frames = {}, {}
+            only = self.only_threads
             for ident, frame in current_frames.items():
-                if ident == me:
+                if ident == me or (only is not None and not only(ident)):
                     continue
                 if ident not in self._clocks:
                     self._clocks[ident] = thread_cpu_clock(ident)

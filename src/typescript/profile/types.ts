@@ -1,10 +1,11 @@
 /** The profile JSON contract written by src/python/pmg_profile.py. No `vscode` import. */
+import type { MEMORY_MODES, MONITORING_MODES, PROFILE_VERSIONS } from '../contracts';
 import { AllocationBackend } from './allocation';
 import { MemoryGuard } from './memoryGuard';
 
 export interface LineEntry {
   time_s: number; share: number;
-  python_s: number; native_s: number; system_s: number; cpu_unsplit_s: number;
+  python_s: number; native_s: number; system_s: number; cpu_unsplit_s?: number;
   samples: number; rss_growth_mb: number; rss_release_mb: number;
   line_events?: number;
   alloc_mb?: number; transient_peak_mb?: number; peak_mb?: number; end_mb?: number;
@@ -32,13 +33,15 @@ export interface StackSample { thread: string; thread_name: string; frames: numb
   alloc_bytes?: number; }
 
 export interface Profile {
-  schema: number; script: string; python: string; gil_split: boolean;
-  wall_s: number; cpu_s?: number; memory_mode: "fast" | "precise" | "off";
+  schema: typeof PROFILE_VERSIONS[number]; script: string; python: string; gil_split: boolean;
+  wall_s: number; cpu_s?: number; memory_mode: typeof MEMORY_MODES[number];
   samples?: number; interval_s?: number; snapshots?: number;
   rss_kind?: "current" | "peak" | null;
   rss_start_mb?: number | null; rss_end_mb?: number | null;
   timeline?: [number, number, number][]; // elapsed seconds, traced MB, process RSS MB
-  peak_traced_mb: number | null; rss_peak_mb: number | null; native_untraced_mb: number | null;
+  peak_traced_mb?: number | null; rss_peak_mb?: number | null; native_untraced_mb?: number | null;
+  /** precise: most RSS one tracemalloc snapshot left resident (profiler memory). Newer profiles only. */
+  snapshot_kept_mb?: number | null;
   /** precise mode: MB held at the peak whose tracebacks never reached the user's code. */
   unattributed_peak_mb?: number | null; frames?: number | null;
   /** precise mode: elapsed seconds at which the script stopped tracemalloc; memory evidence ends there. */
@@ -47,16 +50,16 @@ export interface Profile {
   sampler_error?: string | null;
   /** Absent in older profiles, which always sampled stacks. */
   stack_sampling?: { active: boolean; reason: string | null };
-  file_hashes: Record<string, string>;
+  file_hashes?: Record<string, string>;
   files: Record<string, Record<string, LineEntry>>;
-  functions: Record<string, Record<string, FuncEntry>>;
+  functions?: Record<string, Record<string, FuncEntry>>;
   stacks?: { frames: StackFrame[]; samples: StackSample[]; dropped_s: number; depth_limited: boolean };
   /** precise mode: bytes per allocation traceback at the peak and exit snapshots, outermost frame first. */
   memory_stacks?: MemoryStacks | null;
   /** fast/precise: objects still held at exit by globals or your instances' attributes, sized by sys.getsizeof. */
   largest_objects?: { objects: LargestObject[]; complete: boolean; scope?: string; max_depth?: number; max_nodes?: number;
     visited?: number; truncated?: boolean; sizing?: string } | null;
-  monitoring?: { requested: 'off' | 'lines'; active: boolean; reason: string | null;
+  monitoring?: { requested: typeof MONITORING_MODES[number]; active: boolean; reason: string | null;
     dropped_line_events: number };
   /** Per timeline point: index into stacks.samples of the main thread's stack then; -1 when it had none. */
   timeline_stacks?: number[];
@@ -65,7 +68,9 @@ export interface Profile {
   /** precise mode scoped to one function (--trace-function): its name, traced calls, traced seconds. */
   trace_function?: { name: string; calls: number; traced_s: number } | null;
   /** How the run was started: the script's own arguments, UTC start time, sys.platform. Used to compare runs. */
-  run?: { argv: string[]; started_at: string | null; platform: string; command?: string[]; cwd?: string };
+  run?: { argv: string[]; started_at?: string | null; platform: string; command?: string[]; cwd?: string;
+    /** The folders whose files count as your code (`--root`, possibly several). Newer profiles only. */
+    roots?: string[] };
   process_id?: number;
   /** Source snapshots are allocation provenance; sampled growth is a process observation only. */
   memory_attribution?: 'process-observation';

@@ -11,6 +11,8 @@ use crate::tables::*;
 pub(crate) struct ClassInfo<'t> {
     pub(crate) needs_slots: bool,
     pub(crate) cycle_edge: Option<Node<'t>>,
+    /// The row of the class statement, to tell classes of one name apart.
+    pub(crate) row: usize,
 }
 
 #[derive(Clone)]
@@ -40,7 +42,7 @@ pub(crate) fn cycle_edge<'t>(cls: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
                 back_edge || link_field
             }
             "call" => {
-                let a = field(n, "function").map_or("", |f| attr_name(f, src));
+                let a = callee(n).map_or("", |f| attr_name(f, src));
                 ["append", "add", "insert"].contains(&a)
                     && call_args(n).0.iter().any(|x| is_self(Some(*x), src))
             }
@@ -61,7 +63,7 @@ pub(crate) fn needs_slots(cls: Node, src: &[u8], imports: &HashMap<String, Strin
         {
             dynamic_attributes = true;
         }
-        if n.kind() == "call" && field(n, "function")
+        if n.kind() == "call" && callee(n)
             .and_then(|f| qualname(f, src, imports))
             .is_some_and(|q| q == "setattr" || q == "builtins.setattr")
             && call_args(n).0.first().is_some_and(|a| is_self(Some(*a), src))
@@ -74,7 +76,7 @@ pub(crate) fn needs_slots(cls: Node, src: &[u8], imports: &HashMap<String, Strin
         for stmt in named_children(body) {
             if stmt.kind() == "expression_statement" {
                 if let Some(a) = stmt.named_child(0).filter(|a| a.kind() == "assignment") {
-                    if field(a, "left").is_some_and(|l| l.kind() == "identifier" && txt(l, src) == "__slots__") {
+                    if assign_targets(a).0.iter().any(|l| l.kind() == "identifier" && txt(*l, src) == "__slots__") {
                         return false;
                     }
                 }
@@ -83,7 +85,7 @@ pub(crate) fn needs_slots(cls: Node, src: &[u8], imports: &HashMap<String, Strin
     }
     for d in decorators(cls) {
         if d.kind() == "call"
-            && field(d, "function")
+            && callee(d)
                 .and_then(|f| qualname(f, src, imports))
                 .is_some_and(|q| q.ends_with("dataclass"))
         {
@@ -114,7 +116,7 @@ pub(crate) fn target_names(n: Node, src: &[u8], names: &mut HashSet<String>) {
     if n.kind() == "identifier" {
         names.insert(txt(n, src).to_string());
     } else if ["pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern",
-               "as_pattern_target", "tuple", "list"].contains(&n.kind()) {
+               "as_pattern_target", "tuple", "list", "expression_list"].contains(&n.kind()) {
         for c in named_children(n) { target_names(c, src, names); }
     }
 }
@@ -141,6 +143,16 @@ pub(crate) fn bound_names(root: Node, src: &[u8]) -> HashSet<String> {
             }
             "global_statement" | "nonlocal_statement" => {
                 for c in named_children(n) { target_names(c, src, &mut external); }
+            }
+            // Every `from ... import` name is bound here, relative or not (= rules/index.py
+            // `bound_names`). `index` below leaves relative imports out of the import table, so
+            // without this a relative import would not shadow a module-level name.
+            "import_from_statement" => {
+                let mut c = n.walk();
+                for name in n.children_by_field_name("name", &mut c) {
+                    let local = if name.kind() == "aliased_import" { field(name, "alias") } else { Some(name) };
+                    if let Some(local) = local { names.insert(txt(local, src).to_string()); }
+                }
             }
             _ => {}
         }
@@ -202,6 +214,7 @@ pub(crate) fn index_with_imports<'t>(root: Node<'t>, src: &[u8], mut imports: Ha
                 classes.insert(txt(name, src).to_string(), ClassInfo {
                     needs_slots: needs_slots(n, src, &imports),
                     cycle_edge: cycle_edge(n, src),
+                    row: n.start_position().row,
                 });
             }
         }

@@ -1,5 +1,5 @@
 /** Native report data: the profile overview. */
-import { isGrowingRetention, processResidualMb } from '../../profile/metrics';
+import { allocatorRetention, AllocatorRetention, allocatorRetentionAdvice, isGrowingRetention, processResidualMb } from '../../profile/metrics';
 import { Profile } from '../../profile/types';
 
 export interface OverviewLine {
@@ -10,6 +10,8 @@ export interface ReportOverview {
   cpuS: number | null; samples: number | null;
   /** Legacy name: positive RSS residual. It is uncertain and has no native allocation provenance. */
   nativeUntracedMb: number | null;
+  /** Memory the allocator kept after Python freed it, with the advice; null when the run cannot show it. */
+  allocatorRetention: (AllocatorRetention & { advice: string }) | null;
   rssKind: 'current' | 'peak' | null;
   rssStartMb: number | null; rssEndMb: number | null; rssPeakMb: number | null;
   tracedPeakMb: number | null; timeline: [number, number, number][];
@@ -37,9 +39,15 @@ export function overview(profile: Profile): ReportOverview {
     cpuS: profile.cpu_s ?? null, samples: profile.samples ?? null, rssKind: profile.rss_kind ?? null,
     // Not when only one function was traced: untraced Python memory would read as native.
     nativeUntracedMb: processResidualMb(profile),
+    allocatorRetention: retained(profile),
     rssStartMb: profile.rss_start_mb ?? null, rssEndMb: profile.rss_end_mb ?? null,
     rssPeakMb: profile.rss_peak_mb ?? null, tracedPeakMb: profile.peak_traced_mb ?? null,
     timeline: points.filter((_, i) => i % stride === 0 || i === points.length - 1),
     topLines: topLines.slice(0, 10),
   };
+}
+
+function retained(profile: Profile): (AllocatorRetention & { advice: string }) | null {
+  const a = allocatorRetention(profile);
+  return a ? { ...a, advice: allocatorRetentionAdvice(a) } : null;
 }

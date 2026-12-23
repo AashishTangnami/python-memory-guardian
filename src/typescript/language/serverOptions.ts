@@ -28,7 +28,8 @@ export function serverOptions(ctx: vscode.ExtensionContext): ServerOptions {
     return { command, transport: TransportKind.stdio };
   }
 
-  // Python backend: pygls is vendored into src/python/libs at package time.
+  // Python backend: guardian_server.py launches the memory_guardian package beside it; pygls is
+  // vendored into src/python/libs at package time.
   const serverDir = ctx.asAbsolutePath(PYTHON_DIR);
   return {
     command: interpreter(),

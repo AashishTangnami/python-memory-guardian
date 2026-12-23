@@ -1,0 +1,182 @@
+{
+  "threeSnapshots": {
+    "bytes": [0, 1000000, 2000000],
+    "python": {
+      "peak_mb": 2.0,
+      "end_mb": 2.0,
+      "retention": {
+        "peak_mb": 2.0,
+        "snapshots": 3,
+        "rises": 2,
+        "releases": 0,
+        "growth_mb": 2.0,
+        "observed_s": 2,
+        "points": [[0, 0.0], [1, 1.0], [2, 2.0]]
+      }
+    },
+    "typescript": {"pointsGrowing": false, "status": "retained"}
+  },
+  "sustainedGrowth": {
+    "bytes": [0, 1000000, 2000000, 3000000],
+    "python": {
+      "peak_mb": 3.0,
+      "end_mb": 3.0,
+      "leak_runs": 3,
+      "retention": {
+        "peak_mb": 3.0,
+        "snapshots": 4,
+        "rises": 3,
+        "releases": 0,
+        "growth_mb": 3.0,
+        "observed_s": 3,
+        "points": [[0, 0.0], [1, 1.0], [2, 2.0], [3, 3.0]]
+      }
+    },
+    "typescript": {"pointsGrowing": true, "status": "growing"}
+  },
+  "sixPointPlateau": {
+    "bytes": [0, 1000000, 2000000, 3000000, 3000000, 3000000],
+    "python": {
+      "peak_mb": 3.0,
+      "end_mb": 3.0,
+      "leak_runs": 3,
+      "retention": {
+        "peak_mb": 3.0,
+        "snapshots": 6,
+        "rises": 3,
+        "releases": 0,
+        "growth_mb": 3.0,
+        "observed_s": 5,
+        "points": [[0, 0.0], [1, 1.0], [2, 2.0], [3, 3.0], [4, 3.0], [5, 3.0]]
+      }
+    },
+    "typescript": {"pointsGrowing": false, "status": "retained"}
+  },
+  "belowOneMiB": {
+    "bytes": [0, 400000, 800000, 1048575],
+    "python": {"peak_mb": 1.049, "end_mb": 1.049},
+    "typescript": {"pointsGrowing": false, "status": "retained"}
+  },
+  "exactlyOneMiB": {
+    "bytes": [0, 400000, 800000, 1048576],
+    "python": {
+      "peak_mb": 1.049,
+      "end_mb": 1.049,
+      "leak_runs": 3,
+      "retention": {
+        "peak_mb": 1.049,
+        "snapshots": 4,
+        "rises": 3,
+        "releases": 0,
+        "growth_mb": 1.049,
+        "observed_s": 3,
+        "points": [[0, 0.0], [1, 0.4], [2, 0.8], [3, 1.049]]
+      }
+    },
+    "typescript": {"pointsGrowing": true, "status": "growing"}
+  },
+  "atRiseTolerance": {
+    "bytes": [0, 1024, 1000000, 2000000],
+    "python": {
+      "peak_mb": 2.0,
+      "end_mb": 2.0,
+      "retention": {
+        "peak_mb": 2.0,
+        "snapshots": 4,
+        "rises": 3,
+        "releases": 0,
+        "growth_mb": 2.0,
+        "observed_s": 3,
+        "points": [[0, 0.0], [1, 0.001], [2, 1.0], [3, 2.0]]
+      }
+    },
+    "typescript": {"pointsGrowing": false, "status": "retained"}
+  },
+  "aboveRiseTolerance": {
+    "bytes": [0, 1025, 1000000, 2000000],
+    "python": {
+      "peak_mb": 2.0,
+      "end_mb": 2.0,
+      "leak_runs": 3,
+      "retention": {
+        "peak_mb": 2.0,
+        "snapshots": 4,
+        "rises": 3,
+        "releases": 0,
+        "growth_mb": 2.0,
+        "observed_s": 3,
+        "points": [[0, 0.0], [1, 0.001], [2, 1.0], [3, 2.0]]
+      }
+    },
+    "typescript": {"pointsGrowing": false, "status": "retained"}
+  },
+  "belowNetGrowth": {
+    "bytes": [1000000, 1020000, 1040000, 1065535],
+    "python": {
+      "peak_mb": 1.066,
+      "end_mb": 1.066,
+      "retention": {
+        "peak_mb": 1.066,
+        "snapshots": 4,
+        "rises": 3,
+        "releases": 0,
+        "growth_mb": 0.066,
+        "observed_s": 3,
+        "points": [[0, 1.0], [1, 1.02], [2, 1.04], [3, 1.066]]
+      }
+    },
+    "typescript": {"pointsGrowing": true, "status": "retained"}
+  },
+  "exactNetGrowth": {
+    "bytes": [1000000, 1020000, 1040000, 1065536],
+    "python": {
+      "peak_mb": 1.066,
+      "end_mb": 1.066,
+      "leak_runs": 3,
+      "retention": {
+        "peak_mb": 1.066,
+        "snapshots": 4,
+        "rises": 3,
+        "releases": 0,
+        "growth_mb": 0.066,
+        "observed_s": 3,
+        "points": [[0, 1.0], [1, 1.02], [2, 1.04], [3, 1.066]]
+      }
+    },
+    "typescript": {"pointsGrowing": true, "status": "growing"}
+  },
+  "significantDecline": {
+    "bytes": [0, 1000000, 2000000, 3000000, 2000000],
+    "python": {
+      "peak_mb": 3.0,
+      "end_mb": 2.0,
+      "retention": {
+        "peak_mb": 3.0,
+        "snapshots": 5,
+        "rises": 3,
+        "releases": 1,
+        "growth_mb": 2.0,
+        "observed_s": 4,
+        "points": [[0, 0.0], [1, 1.0], [2, 2.0], [3, 3.0], [4, 2.0]]
+      }
+    },
+    "typescript": {"pointsGrowing": false, "status": "retained"}
+  },
+  "released": {
+    "bytes": [0, 1000000, 2000000, 3000000, 0],
+    "python": {
+      "peak_mb": 3.0,
+      "end_mb": 0.0,
+      "retention": {
+        "peak_mb": 3.0,
+        "snapshots": 5,
+        "rises": 3,
+        "releases": 1,
+        "growth_mb": 0.0,
+        "observed_s": 4,
+        "points": [[0, 0.0], [1, 1.0], [2, 2.0], [3, 3.0], [4, 0.0]]
+      }
+    },
+    "typescript": {"pointsGrowing": false, "status": "released"}
+  }
+}

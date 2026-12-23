@@ -1,5 +1,7 @@
 // Profile Current File options: script argument splitting and the function around the cursor.
 const assert = require('assert');
+const path = require('path');
+const { buildProfileLaunch } = require('../../out/profiling/launch');
 const { splitArgs, enclosingFunction } = require('../../out/profiling/runOptions');
 
 assert.deepStrictEqual(splitArgs('--records 20000  --mode both'), ['--records', '20000', '--mode', 'both']);
@@ -21,3 +23,33 @@ assert.strictEqual(enclosingFunction(src, 14), undefined, 'module level after th
 assert.strictEqual(enclosingFunction(src, 0), undefined);
 assert.strictEqual(enclosingFunction(['async def fetch(url):', '    return 1'], 1), 'fetch', 'async def');
 console.log('PASS run options: argument splitting and the enclosing function');
+
+// A nested script runs locally from its own folder. Docker runs from the owning workspace.
+const root = path.resolve('my project'), other = path.resolve('other'), library = path.resolve('shared');
+const file = path.join(root, 'jobs', 'my script.py');
+const scriptArgs = Object.freeze(['--', '-m', '', 'two words', '--root', other, '$HOME']);
+const run = Object.freeze({
+  root, file, scriptArgs, workspaceFolders: Object.freeze([other, root, library]),
+  mode: 'off', frames: 0, monitoring: 'unknown', allocationBackend: 'sampled', allocationDetail: 'full',
+  memoryGuard: 'auto', memoryLimitMiB: 0, memoryReserveMiB: 512, diagnostics: false,
+});
+const flags = ['--memory', 'off', '--frames', '1', '--monitoring', 'off', '--allocation-backend', 'sampled',
+  '--allocation-detail', 'full', '--memory-guard', 'auto', '--memory-limit-mb', '0', '--memory-reserve-mb', '512'];
+const local = { profiler: path.resolve('ext', 'pmg_profile.py'), interpreter: path.join(root, '.venv', 'python') };
+assert.deepStrictEqual(buildProfileLaunch(run, local), {
+  command: local.interpreter, cwd: path.dirname(file),
+  args: [local.profiler, ...flags, '--root', root, '--root', other, '--root', library,
+    '--out', path.join(root, '.pmg', 'profile.json'), file, ...scriptArgs],
+});
+const container = { execPrefix: ['docker', 'exec', 'worker'], interpreter: 'python3', mappings: [
+  { local: root.replace(/\\/g, '/'), container: '/app' },
+  { local: library.replace(/\\/g, '/'), container: '/lib' },
+] };
+const profiler = path.join(root, '.pmg', 'pmg_profile.py');
+assert.deepStrictEqual(buildProfileLaunch(run, { profiler, container }), {
+  command: 'docker', cwd: root,
+  args: ['exec', 'worker', 'python3', '/app/.pmg/pmg_profile.py', ...flags, '--root', '/app', '--root', '/lib',
+    '--out', '/app/.pmg/profile.json', '/app/jobs/my script.py', ...scriptArgs],
+});
+assert.throws(() => buildProfileLaunch(run, { profiler, container: { ...container, execPrefix: [] } }), /execPrefix/);
+console.log('PASS local and container command, working directory, workspace roots and literal script arguments');

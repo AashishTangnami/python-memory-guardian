@@ -3,19 +3,19 @@ import { execFile } from "child_process";
 import * as path from "path";
 import * as vscode from "vscode";
 import { containerCommand, toContainer } from "../container/paths";
-import { PYTHON_DIR, stageHelper } from "../container/staging";
+import { PROBE, PYTHON_DIR, stageHelper } from "../container/staging";
 import { containerConfig, interpreter } from "./interpreter";
 
 /** Run probe.py on the configured interpreter (or inside the container); {} on failure. */
 export function probeInterpreter(ctx: vscode.ExtensionContext, output: vscode.OutputChannel | undefined): Promise<Record<string, unknown>> {
   let command = interpreter();
-  let args = [ctx.asAbsolutePath(path.join(PYTHON_DIR, "probe.py"))];
+  let args = [ctx.asAbsolutePath(path.join(PYTHON_DIR, PROBE))];
   const cc = containerConfig();
   if (cc) {
     const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     try {
       if (!ws) throw new Error("open a folder to use container mode");
-      const staged = stageHelper(ctx, ws, "probe.py");
+      const staged = stageHelper(ctx, ws, "probe.py", PROBE);
       ({ command, args } = containerCommand(cc, toContainer(staged, cc.mappings), []));
       output?.appendLine(`Probing container interpreter: ${command} ${args.join(" ")}`);
     } catch (e) {

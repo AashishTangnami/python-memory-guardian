@@ -9,7 +9,8 @@
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
 const { spawnSync } = require("child_process");
 const c = require("../../out/container/paths");
-const { stageHelper, stageProfiler } = require("../../out/container/staging");
+const { stageHelper, stageProfiler, PROBE } = require("../../out/container/staging");
+const { buildProfileLaunch } = require("../../out/profiling/launch");
 const m = { ...require("../../out/profile/parse"), ...require("../../out/profile/index"), ...require("../../out/profile/metrics"), ...require("../../out/profile/labels") };
 
 // ---- Part 1: path rules -------------------------------------------------------------
@@ -69,8 +70,8 @@ const cfg = { execPrefix: docker
               mappings: c.resolveMappings([{ local: "${workspaceFolder}", container: alias }], host) };
 // stage helpers into <project>/.pmg with the extension's own code
 const extension = { asAbsolutePath: (p) => path.join(__dirname, "..", "..", p) };
-stageHelper(extension, host, "probe.py");
-stageProfiler(extension, host);
+stageHelper(extension, host, "probe.py", PROBE);
+const profiler = stageProfiler(extension, host);
 // Host rules as the extension applies them: on a Windows host local paths compare without case and come
 // back with backslashes. Forcing POSIX rules here returned D:/... for a host file that is D:\... there.
 const toC = (p) => c.toContainer(p, cfg.mappings);
@@ -86,15 +87,21 @@ assert(facts.py_version && facts.int_size, "probe ran through the exec prefix");
 console.log(`PASS probe through exec prefix -> Python ${facts.py_version}, GIL ${facts.gil_state}`);
 
 const out = path.join(host, ".pmg", "profile.json");
-const run = c.containerCommand(cfg, toC(path.join(host, ".pmg", "pmg_profile.py")),
-  ["--memory", "precise", "--root", toC(host), "--out", toC(out), toC(path.join(host, "service.py"))]);
-const r = spawnSync(run.command, run.args, { encoding: "utf8" });
+const hostFile = path.join(host, "service.py");
+const scriptArgs = ["--memory", "off", "--", "two words", "", hostFile];
+const run = buildProfileLaunch({
+  root: host, file: hostFile, workspaceFolders: [host], scriptArgs,
+  mode: "precise", frames: 4, monitoring: "off", allocationBackend: "sampled", allocationDetail: "full",
+  memoryGuard: "auto", memoryLimitMiB: 0, memoryReserveMiB: 512, diagnostics: false,
+}, { profiler, container: cfg });
+const r = spawnSync(run.command, run.args, { cwd: run.cwd, encoding: "utf8" });
 assert.strictEqual(r.status, 0, failed("profile run", run, r));
 const raw = m.parseProfile(fs.readFileSync(out, "utf8"));
+assert.strictEqual(raw.memory_mode, "precise", "the script's --memory flag belongs to the script");
+assert.deepStrictEqual(raw.run.argv, scriptArgs, "Python receives literal script arguments, including the host path");
 assert(Object.keys(raw.files).every((k) => k.startsWith(alias)), "profile is written with container paths");
 const p = c.remapProfileKeys(raw, (k) => c.toLocal(k, cfg.mappings));
 const idx = new m.ProfileIndex(p);
-const hostFile = path.join(host, "service.py");
 assert.strictEqual(idx.state(hostFile, fs.readFileSync(hostFile, "utf8")), "fresh", "remapped to the host file");
 const e13 = idx.line(hostFile, 13);
 assert(e13 && e13.leak_runs && e13.held_by[0].holder === "global svc.history", "growth candidate + rooted owner path survive the round trip");

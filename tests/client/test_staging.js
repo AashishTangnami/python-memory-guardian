@@ -4,7 +4,7 @@
  */
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
 const { checkRealFolder, writeFileAtomic } = require('../../out/container/pmgFolder');
-const { stageHelper, stageProfiler, PYTHON_DIR } = require('../../out/container/staging');
+const { stageHelper, stageProfiler, PYTHON_DIR, PROBE } = require('../../out/container/staging');
 
 const repo = path.join(__dirname, '..', '..');
 const extension = { asAbsolutePath: (p) => path.join(repo, p) };
@@ -57,7 +57,7 @@ try {
   fs.mkdirSync(redirected);
   fs.symlinkSync(elsewhere, path.join(redirected, '.pmg'), 'dir');
   assert.throws(() => stageProfiler(extension, redirected), /symbolic link or a file/, 'profiler staging refuses a linked .pmg');
-  assert.throws(() => stageHelper(extension, redirected, 'probe.py'), /symbolic link or a file/, 'probe staging refuses a linked .pmg');
+  assert.throws(() => stageHelper(extension, redirected, 'probe.py', PROBE), /symbolic link or a file/, 'probe staging refuses a linked .pmg');
   assert.deepStrictEqual(fs.readdirSync(elsewhere), [], 'nothing is written through the linked .pmg');
   console.log('PASS staging replaces a linked helper and refuses a linked .pmg folder');
 
@@ -75,7 +75,7 @@ try {
     require('child_process').execFileSync('mkfifo', [fifo]);
     // In a child process with a timeout: a broken guard blocks on the pipe, which must fail this test, not hang it.
     const child = `const s = require(${JSON.stringify(require.resolve('../../out/container/staging'))});
-      s.stageHelper({ asAbsolutePath: (p) => require('path').join(${JSON.stringify(repo)}, p) }, ${JSON.stringify(plain)}, 'probe.py');`;
+      s.stageHelper({ asAbsolutePath: (p) => require('path').join(${JSON.stringify(repo)}, p) }, ${JSON.stringify(plain)}, 'probe.py', s.PROBE);`;
     require('child_process').execFileSync(process.execPath, ['-e', child], { timeout: 10000, stdio: 'pipe' });
     assert(fs.lstatSync(fifo).isFile(), 'the pipe is replaced by the helper');
   }

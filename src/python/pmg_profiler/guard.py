@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from .common import SCHEMA, write_json_atomic
+from .common import SCHEMA, print_summary, write_json_atomic
 
 MIB = 1 << 20
 MAX_REPORT_BYTES = 8 * MIB
@@ -196,6 +196,11 @@ def partial_profile(ns, script, command, elapsed, observations, root_peak, reaso
                                    'reason': 'capture analysis did not complete'}}
 
 
+# After Ctrl+C or SIGTERM, how long the profiled program may take to write its profile. A second
+# interrupt, or the memory budget, still stops it at once.
+INTERRUPT_GRACE_S = 60
+
+
 def supervise(ns, arguments, profiler_path, script, out):
     """Run the instrumented target separately, stop its family on measured pressure."""
     command = [sys.executable, profiler_path, *arguments]
@@ -217,37 +222,69 @@ def supervise(ns, arguments, profiler_path, script, out):
     def interrupt(_signal, _frame):
         raise KeyboardInterrupt
     previous_term = signal.signal(signal.SIGTERM, interrupt)
+
+    def observe():
+        """One poll: 'done' when the family has exited, a stop reason on memory pressure, else None."""
+        nonlocal root_peak, group_peak, observations, remaining, group
+        code = child.poll()
+        if os.name != 'posix' and code is not None:
+            return 'done'
+        try:
+            root, group = process_memory(child.pid)
+        except OSError:
+            if os.name != 'posix' and child.poll() is not None:
+                return 'done'  # Windows handle lookup can race a normal process exit.
+            raise
+        if code is not None and group == 0:
+            return 'done'
+        root_peak, group_peak = max(root_peak, root), max(group_peak, group)
+        observations.append({'t': time.perf_counter() - started, 'rss_bytes': root or None,
+            'traced_bytes': None, 'traced_growth_bytes': None, 'transient_bytes': None,
+            'rss_change_bytes': None, 'bookkeeping_bytes': None})
+        if len(observations) >= 256:
+            observations = observations[::2]
+        remaining = system_memory()['available_bytes']
+        if group >= budget:
+            return 'rss_budget'
+        if remaining <= reserve:
+            return 'system_reserve'
+        return None
+
+    def stop_gently():
+        """Ask the profiled program to stop as Ctrl+C does, so that it writes its profile with the line
+        data, and keep enforcing the budget meanwhile. On Windows a console Ctrl+C reaches the program
+        itself; nothing is sent. A second interrupt, the budget or the grace period stops it at once."""
+        if os.name == 'posix':
+            try:
+                os.killpg(child.pid, signal.SIGINT)
+            except ProcessLookupError:
+                return
+        deadline = time.perf_counter() + INTERRUPT_GRACE_S
+        try:
+            while time.perf_counter() < deadline:
+                state = observe()
+                if state == 'done':
+                    break
+                if state is not None:
+                    break
+                time.sleep(.1)
+        except (KeyboardInterrupt, OSError, ValueError, subprocess.SubprocessError):
+            pass
+        terminate_family(child)  # also any process of the family that is still running
+
     try:
         while True:
-            code = child.poll()
-            if os.name != 'posix' and code is not None:
+            state = observe()
+            if state == 'done':
                 break
-            try:
-                root, group = process_memory(child.pid)
-            except OSError:
-                if os.name != 'posix' and child.poll() is not None:
-                    break  # Windows handle lookup can race a normal process exit.
-                raise
-            if code is not None and group == 0:
-                break
-            root_peak, group_peak = max(root_peak, root), max(group_peak, group)
-            observations.append({'t': time.perf_counter() - started, 'rss_bytes': root or None,
-                'traced_bytes': None, 'traced_growth_bytes': None, 'transient_bytes': None,
-                'rss_change_bytes': None, 'bookkeeping_bytes': None})
-            if len(observations) >= 256:
-                observations = observations[::2]
-            remaining = system_memory()['available_bytes']
-            if group >= budget:
-                reason = 'rss_budget'
-            elif remaining <= reserve:
-                reason = 'system_reserve'
-            if reason:
+            if state is not None:
+                reason = state
                 terminate_family(child)
                 break
             time.sleep(.1)
     except KeyboardInterrupt:
         reason = 'interrupted'
-        terminate_family(child)
+        stop_gently()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         reason = 'observation_unavailable: ' + str(error)
         terminate_family(child)
@@ -289,7 +326,8 @@ def supervise(ns, arguments, profiler_path, script, out):
     write_json_atomic(out + '.guard.json', guard)
     profile = None
     child_path = Path(child_out)
-    if not reason and child_path.is_file() and child_path.stat().st_size <= MAX_REPORT_BYTES:
+    # An interrupted program writes its profile as it stops (stop_gently); use it when it is there.
+    if reason in (None, 'interrupted') and child_path.is_file() and child_path.stat().st_size <= MAX_REPORT_BYTES:
         try:
             value = json.loads(child_path.read_text(encoding='utf-8'))
             if isinstance(value, dict) and isinstance(value.get('run'), dict):
@@ -308,4 +346,28 @@ def supervise(ns, arguments, profiler_path, script, out):
     if reason:
         sys.stderr.write('[pmg] memory guard stopped the run: ' + reason + '\n')
     sys.stderr.write('[pmg] guarded profile written to ' + out + '\n')
+    print_summary(out)
     return 130 if reason == 'interrupted' else 3 if reason else code if code >= 0 else 1
+
+
+def address_space_bytes() -> int:
+    """Linux: this process's mapped virtual address space (/proc/self/statm), or 0 if unreadable."""
+    try:
+        with open('/proc/self/statm') as statm:
+            return int(statm.readline().split()[0]) * os.sysconf('SC_PAGE_SIZE')
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def apply_child_limit(out: str, budget: int) -> None:
+    """Best-effort Linux address-space cap in the child. The parent still polls the RSS budget."""
+    if not sys.platform.startswith('linux'):
+        return
+    import resource
+    _, hard = resource.getrlimit(resource.RLIMIT_AS)
+    limit = min(budget, hard) if hard != resource.RLIM_INFINITY else budget
+    # A free-threaded build's mimalloc can reserve about 1 GiB at startup. A cap close to that
+    # would refuse the sampler thread's stack even when the process is far below its RSS budget.
+    if address_space_bytes() * 2 <= limit:
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        write_json_atomic(out + '.limit.json', {'hard_limit': 'RLIMIT_AS', 'bytes': limit})

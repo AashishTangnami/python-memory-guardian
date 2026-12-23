@@ -1,4 +1,7 @@
-/** Severity adjustment of the static diagnostics: hot lines up, cold lines down, with measured evidence. */
+/**
+ * Severity adjustment of the static diagnostics: hot lines up, cold lines down, with measured evidence.
+ * Findings whose level the project policy set keep that level.
+ */
 import * as vscode from "vscode";
 import { Freshness, ProfileIndex } from "../profile/index";
 import { evidence } from "../profile/labels";
@@ -12,6 +15,24 @@ export interface DiagnosticsContext {
   docState: (doc: vscode.TextDocument) => Freshness;
   /** New findings arrived for a document. */
   published: (uri: vscode.Uri) => void;
+}
+
+interface Site { line: number; character: number; end_line: number; end_character: number }
+
+const HEAT_RANK = { cold: 0, unknown: 1, hot: 2 };
+
+/** True when the project policy set this finding's level (`data.level_source` from the server). */
+function levelSetByPolicy(d: vscode.Diagnostic): boolean {
+  return (d as { data?: { level_source?: unknown } | null }).data?.level_source === "policy";
+}
+
+/**
+ * The places a finding can be shown at: its own, then `data.other_sites`, where the server found the
+ * same thing and reports it only once (a class without `__slots__` that is created in several loops).
+ */
+function sites(d: vscode.Diagnostic): vscode.Range[] {
+  const others = (d as { data?: { other_sites?: Site[] } | null }).data?.other_sites ?? [];
+  return [d.range, ...others.map((s) => new vscode.Range(s.line, s.character, s.end_line, s.end_character))];
 }
 
 export class StaticDiagnostics {
@@ -30,12 +51,20 @@ export class StaticDiagnostics {
     const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
     if (!doc || this.context.docState(doc) !== "fresh") return diags;
     const th = this.context.thresholds();
-    return diags.map((d) => {
-      const ln = d.range.start.line + 1;
+    const measured = (range: vscode.Range) => {
+      const ln = range.start.line + 1;
       const e = idx.line(uri.fsPath, ln);
       const h = heat(e, idx.profile.memory_mode, th, idx.insideSampledFunction(uri.fsPath, ln), idx.profile);
-      const out = new vscode.Diagnostic(d.range, evidence(e, h, idx.profile) + d.message,
-        adjustSeverity(d.severity, h) as vscode.DiagnosticSeverity);
+      return { range, e, h };
+    };
+    return diags.map((d) => {
+      // The hottest place, then the largest share of the time; the first one on a tie.
+      const { range, e, h } = sites(d).map(measured).reduce((best, next) =>
+        (HEAT_RANK[next.h] - HEAT_RANK[best.h] || (next.e?.share ?? 0) - (best.e?.share ?? 0)) > 0 ? next : best);
+      // A level that the project policy set is the project's decision: the profile adds its
+      // evidence to the message but does not raise or lower that severity.
+      const severity = levelSetByPolicy(d) ? d.severity : adjustSeverity(d.severity, h) as vscode.DiagnosticSeverity;
+      const out = new vscode.Diagnostic(range, evidence(e, h, idx.profile) + d.message, severity);
       out.code = d.code;
       out.source = d.source;
       out.relatedInformation = d.relatedInformation;

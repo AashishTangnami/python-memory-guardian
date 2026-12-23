@@ -99,7 +99,7 @@ def main():
     if args.capture:
         sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src" / "python"))
         from pmg_profiler.allocations import AllocationRecorder
-        recorder = AllocationRecorder(args.capture, Path(__file__).resolve().parent, max_sites=args.max_sites)
+        recorder = AllocationRecorder(args.capture, str(Path(__file__).resolve().parent), max_sites=args.max_sites)
         recorder.start()
     tracemalloc.start()
     observation, held = globals()[args.kind](args.count, args.size, args.fixed)

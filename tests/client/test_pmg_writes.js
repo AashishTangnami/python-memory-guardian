@@ -5,6 +5,7 @@
  */
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
 const Module = require('module'), originalLoad = Module._load;
+const { mock } = require('node:test');
 
 const errors = [], warnings = [], tasks = [];
 let editor, answers = {}, prompts = 0;
@@ -18,7 +19,7 @@ const vscode = {
   TaskScope: { Workspace: 1 },
   TaskRevealKind: { Always: 1 },
   Task: class { constructor(...args) { this.args = args; } },
-  ProcessExecution: class { constructor(command, args) { this.command = command; this.args = args; } },
+  ProcessExecution: class { constructor(command, args, options) { Object.assign(this, { command, args, options }); } },
   languages: { createDiagnosticCollection: () => ({ clear() {}, dispose() {}, get: () => [] }) },
   tasks: { executeTask: async (task) => { tasks.push(task); } },
   window: {
@@ -26,7 +27,7 @@ const vscode = {
     createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
     createTextEditorDecorationType: disposable,
     onDidChangeVisibleTextEditors: disposable,
-    showQuickPick: async (items) => items[0],
+    showQuickPick: async (items) => items[answers.choice ?? 0],
     showInputBox: async () => { prompts += 1; return answers.input; },
     showWarningMessage: async (text) => { warnings.push(text); return answers.warning; },
     showErrorMessage: async (text) => { errors.push(text); },
@@ -40,7 +41,7 @@ const vscode = {
     onDidChangeTextDocument: disposable,
     onDidCloseTextDocument: disposable,
     findFiles: async () => [],
-    getConfiguration: () => ({ get: (_key, fallback) => fallback }),
+    getConfiguration: () => ({ get: (key, fallback) => answers.settings?.[key] ?? fallback }),
   },
   commands: { registerCommand: disposable },
 };
@@ -102,6 +103,13 @@ const linkedProject = (name) => {
   await runProfiler(runner);
   assert.strictEqual(prompts, 0, 'Profile Current File does not ask for arguments');
   assert.deepStrictEqual(scriptArgsOf(tasks.at(-1)), [], 'and runs the script with none');
+  assert.deepStrictEqual({ ...tasks.at(-1).args[4] }, {
+    command: 'python3', options: { cwd: real },
+    args: [ctx.asAbsolutePath('src/python/pmg_profile.py'), '--memory', 'fast', '--frames', '4',
+      '--monitoring', 'off', '--allocation-backend', 'sampled', '--allocation-detail', 'full',
+      '--memory-guard', 'auto', '--memory-limit-mb', '0', '--memory-reserve-mb', '512',
+      '--root', real, '--out', path.join(real, '.pmg', 'profile.json'), mainPy],
+  });
   answers = { input: '--records 20 --mode both' };
   await runProfiler(runner, { askArgs: true });
   assert.strictEqual(prompts, 1, 'Profile Current File with Arguments... asks once');
@@ -111,6 +119,37 @@ const linkedProject = (name) => {
   await runProfiler(runner, { askArgs: true });
   assert.strictEqual(tasks.length, before, 'Escape in the arguments box cancels the run');
   console.log('PASS Profile Current File runs without an arguments prompt; the with-arguments command asks');
+
+  // 1c. Stage the real helper. Capture the task without starting Docker or the target.
+  editor.document.uri = uri(path.join(real, 'src', 'my job.py'));
+  editor.document.getText = () => 'def work():\n    pass';
+  editor.selection.active.line = 1;
+  answers = { choice: 2, input: '"two words" "" --memory fast', settings: {
+    frames: 100, monitoring: 'lines', allocationBackend: 'memray', allocationDetail: 'system',
+    memoryGuard: 'off', memoryLimitMiB: 128.5, memoryReserveMiB: 64, diagnostics: true,
+  } };
+  const cc = { execPrefix: ['docker', 'compose', 'exec', '-T', 'worker'], interpreter: '/env/bin/python',
+    mappings: [{ local: real.replace(/\\/g, '/'), container: '/app' }] };
+  let starts = 0;
+  const remote = { ctx, container: () => cc, interpreter: () => assert.fail('unexpected host interpreter'),
+    started: () => { starts++; } };
+  await runProfiler(remote, { askArgs: true });
+  assert.strictEqual(starts, 1);
+  assert(fs.existsSync(path.join(real, '.pmg', 'pmg_profile.py')));
+  assert.deepStrictEqual({ ...tasks.at(-1).args[4] }, {
+    command: 'docker', options: { cwd: real },
+    args: ['compose', 'exec', '-T', 'worker', '/env/bin/python', '/app/.pmg/pmg_profile.py',
+      '--memory', 'precise', '--frames', '64', '--monitoring', 'lines', '--allocation-backend', 'memray',
+      '--allocation-detail', 'system', '--memory-guard', 'off', '--memory-limit-mb', '128.5',
+      '--memory-reserve-mb', '64', '--diagnostics', '--trace-function', 'work', '--root', '/app',
+      '--out', '/app/.pmg/profile.json', '/app/src/my job.py', 'two words', '', '--memory', 'fast'],
+  });
+  cc.mappings = [];
+  await runProfiler(remote);
+  assert.match(errors.at(-1), /container mode.*pathMappings/);
+  assert.strictEqual(starts, 1, 'mapping errors do not mark a run as started');
+  assert.strictEqual(tasks.length, before + 1, 'only the mapped container task started');
+  console.log('PASS container task stages the helper and preserves profiler settings and target argv');
 
   // 2. Save as baseline: a linked .pmg is refused, and a link planted at the baseline's name is replaced.
   const profile = { script: path.join(tmp, 'work.py') };
@@ -135,17 +174,16 @@ const linkedProject = (name) => {
   console.log('PASS a baseline save refuses a linked .pmg and replaces a planted link');
 
   // 3. summary.json beside a run's .pmg/profile.json.
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const view = new ProfileView(ctx, () => undefined, () => 'python3');
   const runProfile = JSON.stringify({ schema: 3, script: path.join(tmp, 'work.py'), python: '3.13', gil_split: true,
     wall_s: 1, memory_mode: 'fast', rss_peak_mb: 2, files: {}, functions: {}, file_hashes: {} });
   const summaryIn = (project) => {
     root = project;
     const profilePath = path.join(project, '.pmg', 'profile.json');
     fs.writeFileSync(profilePath, runProfile);
-    const view = new ProfileView(ctx, () => undefined, () => 'python3');
     view.load(uri(profilePath));
-    clearTimeout(view.summaryTimer);
-    view.writeSummary();
-    view.dispose();
+    mock.timers.tick(500);
   };
   const project = path.join(tmp, 'summary-plain');
   fs.mkdirSync(path.join(project, '.pmg'), { recursive: true });
@@ -161,8 +199,20 @@ const linkedProject = (name) => {
   summaryIn(linkedSummary.project);
   assert(warnings.slice(warningsBefore).some((w) => w.includes('symbolic link or a file')), warnings.slice(warningsBefore).join('\n'));
   assert.deepStrictEqual(fs.readdirSync(linkedSummary.elsewhere).sort(), ['profile.json'], 'no summary is written through the linked .pmg');
+  summaryIn(linkedSummary.project);
+  assert.strictEqual(warnings.length, warningsBefore + 1, 'consecutive failures warn only once');
+  summaryIn(project);
+  summaryIn(linkedSummary.project);
+  assert.strictEqual(warnings.length, warningsBefore + 2, 'a successful write resets the warning');
+  const outsideSummary = path.join(linkedSummary.elsewhere, 'summary.json');
+  fs.writeFileSync(outsideSummary, 'unrelated summary');
+  view.profileDeleted(uri(path.join(linkedSummary.project, '.pmg', 'profile.json')));
+  assert.strictEqual(fs.readFileSync(outsideSummary, 'utf8'), 'unrelated summary',
+    'deleting a profile never removes a summary through a linked .pmg');
+  view.dispose();
   console.log('PASS summary.json refuses a linked .pmg and replaces a planted link');
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => {
+  mock.timers.reset();
   Module._load = originalLoad;
   fs.rmSync(tmp, { recursive: true, force: true });
 });

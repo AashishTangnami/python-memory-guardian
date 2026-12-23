@@ -6,10 +6,11 @@ import functools
 import json
 import os
 from pathlib import Path
+import sys
 import sysconfig
 import tempfile
 
-SCHEMA = 3
+from ._contract import SCHEMA as SCHEMA
 
 _PACKAGE = Path(__file__).parent
 _HOME = _PACKAGE.parent
@@ -63,8 +64,14 @@ class UserFiles:
     """Which source files are the user's code: under the root, and not the standard library,
     an installed package or the profiler. One answer per file name, computed once."""
 
-    def __init__(self, root: str):
-        self.root = _normalize(root).rstrip(os.sep) + os.sep
+    def __init__(self, root):
+        """`root`: one folder, or several (`--root` given more than once, one per repository). A folder
+        inside another adds nothing and is dropped."""
+        roots = [root] if isinstance(root, str) else list(root)
+        prefixes = sorted({_normalize(r).rstrip(os.sep) + os.sep for r in roots}, key=len)
+        self.roots: tuple = tuple(p for i, p in enumerate(prefixes)
+                                  if not any(p.startswith(q) for q in prefixes[:i]))
+        self.root = self.roots[0]       # the first folder, for callers that name one
         paths = sysconfig.get_paths()
         self.excluded = tuple({os.path.normcase(p).rstrip(os.sep) + os.sep for p in (
             paths.get("stdlib"), paths.get("platstdlib"), paths.get("purelib"), paths.get("platlib"))
@@ -78,7 +85,7 @@ class UserFiles:
                 hit = False
             else:
                 p = os.path.normcase(os.path.abspath(filename))
-                hit = (p.startswith(self.root) and not is_profiler_file(p)
+                hit = (p.startswith(self.roots) and not is_profiler_file(p)
                        and not p.startswith(self.excluded) and "site-packages" not in p)
             self._cache[filename] = hit
         return hit
@@ -117,3 +124,18 @@ def write_json_atomic(path, value) -> None:
         except OSError:
             pass
         raise
+
+
+def print_summary(out) -> None:
+    """Call this when the final profile of a run is written. With PMG_SUMMARY=1, which `pmg profile`
+    sets, it prints the summary of memory_guardian/report.py on standard error. pmg_profile.py run by
+    its path, as the extension and a staged copy run it, has no such variable and prints nothing; a
+    staged copy also has no memory_guardian package. The profile is written by now, so a summary
+    that fails is reported in one line and changes nothing else."""
+    if os.environ.get('PMG_SUMMARY') != '1':
+        return
+    try:
+        from memory_guardian import report
+        report.after_run(out)
+    except Exception as error:
+        sys.stderr.write(f'[pmg] no summary of the run: {error}\n')
