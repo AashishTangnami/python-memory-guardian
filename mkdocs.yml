@@ -1,0 +1,193 @@
+site_name: Python Memory Guardian
+site_description: Find expensive Python code, measure its impact and compare changes.
+repo_url: https://github.com/AashishTangnami/python-memory-guardian
+repo_name: GitHub
+site_dir: .validation/docs-site
+strict: true
+exclude_docs: |
+  /todo.md
+  /*-plan.md
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+    unrecognized_links: warn
+theme:
+  name: material
+  logo: images/icon.png
+  favicon: images/icon.png
+  font: false
+  palette:
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.indexes
+    - navigation.path
+    - navigation.footer
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - toc.follow
+plugins:
+  - search:
+      separator: '[\s\-\.]+'
+hooks:
+  - scripts/docs_site.py
+watch:
+  - CHANGELOG.md
+  - images/icon.png
+extra_css:
+  - stylesheets/site.css
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Learn:
+      - Get started:
+          - Install PMG: getting-started/installation.md
+          - VS Code quick start: getting-started/vscode.md
+      - Tutorial:
+          - 1. Find a warning: tutorial/check.md
+          - 2. Profile the pipeline: tutorial/profile.md
+          - 3. Read the report: tutorial/report.md
+          - 4. Compare two runs: tutorial/compare.md
+          - 5. Enforce a rule: tutorial/policy.md
+      - Examples:
+          - Generators: examples/generators.md
+          - PyArrow: examples/pyarrow.md
+          - Polars: examples/polars.md
+  - Guides:
+      - user-guide.md
+      - Working in VS Code:
+          - Check and profile: guides/vscode.md
+          - Inline labels and warnings: guides/annotations.md
+      - Investigate a run:
+          - Read a report: guides/report.md
+          - Profile a service: guides/services.md
+          - Containers and remote machines: guides/containers.md
+      - Team workflows:
+          - CI and pre-commit: guides/ci.md
+          - Troubleshooting: troubleshooting.md
+      - Advanced:
+          - Memory guard: advanced/memory-guard.md
+          - Allocator capture: advanced/allocator-capture.md
+          - Cooperative diagnostics: advanced/diagnostics.md
+  - Reference:
+      - Command line:
+          - All commands: reference/cli/index.md
+          - pmg check: reference/cli/check.md
+          - pmg explain: reference/cli/explain.md
+          - pmg profile: reference/cli/profile.md
+          - pmg report: reference/cli/report.md
+          - pmg service-path: reference/cli/service-path.md
+          - pmg lsp: reference/cli/lsp.md
+      - Configuration:
+          - Project policy: 08-project-policy.md
+          - VS Code settings: reference/settings.md
+      - Data:
+          - Profile and summary formats: reference/formats.md
+          - Glossary: glossary.md
+  - Rules:
+      - All rules: 06-rules.md
+      - Rows and objects:
+          - heap-inflation: reference/rules/heap-inflation.md
+          - pointer-chasing: reference/rules/pointer-chasing.md
+          - cyclic-reference: reference/rules/cyclic-reference.md
+          - gc-cycle-risk: reference/rules/gc-cycle-risk.md
+          - ram-fragmentation.append: reference/rules/ram-fragmentation.append.md
+          - ram-fragmentation.no-slots: reference/rules/ram-fragmentation.no-slots.md
+      - Text:
+          - text-inflation.concat: reference/rules/text-inflation.concat.md
+          - text-inflation.whole-file: reference/rules/text-inflation.whole-file.md
+          - text-inflation.whole-object: reference/rules/text-inflation.whole-object.md
+      - Collections and caches:
+          - memory-swell.list-arg: reference/rules/memory-swell.list-arg.md
+          - memory-swell.list-copy: reference/rules/memory-swell.list-copy.md
+          - memory-swell.list-once: reference/rules/memory-swell.list-once.md
+          - memory-swell.method-cache: reference/rules/memory-swell.method-cache.md
+          - memory-swell.unbounded-cache: reference/rules/memory-swell.unbounded-cache.md
+          - memory-swell.deepcopy-loop: reference/rules/memory-swell.deepcopy-loop.md
+          - memory-swell.recompile-loop: reference/rules/memory-swell.recompile-loop.md
+          - memory-swell.setdefault-loop: reference/rules/memory-swell.setdefault-loop.md
+          - memory-swell.list-extend-loop: reference/rules/memory-swell.list-extend-loop.md
+      - Data and processes:
+          - memory-swell.concat-loop: reference/rules/memory-swell.concat-loop.md
+          - memory-swell.unbounded-queue: reference/rules/memory-swell.unbounded-queue.md
+          - memory-swell.fork-start-method: reference/rules/memory-swell.fork-start-method.md
+          - memory-swell.spark-to-pandas: reference/rules/memory-swell.spark-to-pandas.md
+          - memory-swell.to-dict-records: reference/rules/memory-swell.to-dict-records.md
+          - memory-swell.module-growth: reference/rules/memory-swell.module-growth.md
+          - memory-swell.mutable-default: reference/rules/memory-swell.mutable-default.md
+      - Resource lifetimes:
+          - resource-leak.file-handle: reference/rules/resource-leak.file-handle.md
+          - task-retention.asyncio-task: reference/rules/task-retention.asyncio-task.md
+          - frame-retention.stored-exception: reference/rules/frame-retention.stored-exception.md
+      - Concurrency:
+          - single-thread-stall.async-blocking: reference/rules/single-thread-stall.async-blocking.md
+          - single-thread-stall.list-membership: reference/rules/single-thread-stall.list-membership.md
+          - single-thread-stall.cpu-thread: reference/rules/single-thread-stall.cpu-thread.md
+      - CPU time:
+          - cpu-bound.pandas-iterrows: reference/rules/cpu-bound.pandas-iterrows.md
+          - cpu-bound.pandas-apply-rows: reference/rules/cpu-bound.pandas-apply-rows.md
+          - cpu-bound.polars-map-elements: reference/rules/cpu-bound.polars-map-elements.md
+          - cpu-bound.spark-python-udf: reference/rules/cpu-bound.spark-python-udf.md
+          - cpu-bound.strptime-loop: reference/rules/cpu-bound.strptime-loop.md
+      - I/O:
+          - io-wait.http-no-timeout: reference/rules/io-wait.http-no-timeout.md
+          - io-wait.client-in-loop: reference/rules/io-wait.client-in-loop.md
+  - How it works:
+      - technical-document.md
+      - Architecture:
+          - Overview: concepts/overview.md
+          - Static analysis: concepts/static-analysis.md
+          - Runtime profiler: concepts/runtime-profiler.md
+          - Files and report: concepts/files.md
+          - Accuracy, cost and limits: concepts/accuracy.md
+          - Implementation map: feature-map.md
+  - Contributing:
+      - Development:
+          - Set up a checkout: contributing/development.md
+          - Change rules and contracts: contributing/changes.md
+          - Tests and CI: contributing/testing.md
+          - Acceptance validation: contributing/acceptance.md
+          - Documentation site: contributing/documentation.md
+      - Packaging:
+          - VS Code extension: contributing/extension.md
+          - Python package: contributing/python.md
+      - Releasing:
+          - Prepare a release: contributing/releases.md
+          - VS Code Marketplace: contributing/marketplace.md
+          - PyPI: contributing/pypi.md
+          - Updates and troubleshooting: contributing/updates.md
+          - Release records: contributing/records.md
+  - Changelog: changelog.md

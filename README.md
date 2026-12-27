@@ -12,7 +12,7 @@ A command-line tool and a VS Code extension. The command-line tool installs no o
 ![Rules](https://img.shields.io/badge/static%20rules-38-orange)
 ![Dependencies](https://img.shields.io/badge/pmg%20dependencies-none-brightgreen)
 
-[Quick start](#quick-start) · [What it finds](#what-it-finds) · [Profiling](#profiling) · [VS Code](#vs-code) · [CI](#use-it-in-ci) · [How it works](#how-it-works) · [Known limits](#known-limits) · [Documentation](#documentation)
+[Quick start](#quick-start) · [What it finds](#what-it-finds) · [Profiling](#profiling) · [VS Code](#vs-code) · [CI](#use-it-in-ci) · [How it works](#how-it-works) · [Known limits](#known-limits) · [Documentation](docs/index.md)
 
 </div>
 
@@ -93,13 +93,13 @@ Choose how much detail you need with `--memory`:
 | `precise` | Also which lines hold memory, and what may keep it alive | About 11 to 13 times on the same example, which creates millions of small objects. Less on most code |
 | `off` | Time only | |
 
-*The costs were measured on the example pipeline; [the measurement record](docs/technical-document.md#measurement-record) has the details. To make precise mode cheaper, use a smaller input, or trace one function with `--trace-function NAME` (Python 3.12 or later).*
+*The costs were measured on the example pipeline; [the measurement record](docs/concepts/accuracy.md#measurement-record) has the details. To make precise mode cheaper, use a smaller input, or trace one function with `--trace-function NAME` (Python 3.12 or later).*
 
 | Where the memory went | Where the time went |
 | --- | --- |
 | ![Memory diagnosis: a line that held 58 MB at its peak and released it, with what to check next](docs/images/report-memory-diagnosis.png) | ![Stack Explorer: the call stacks of a run, with wider boxes for more time](docs/images/report-stack-explorer.png) |
 
-The profiler can also measure [one function of a running service](docs/user-guide.md#service-mode-one-profile-per-call), call by call. A [memory guard](docs/technical-document.md#4-memory-guard) watches each run and stops it before it uses up the computer's memory.
+The profiler can also measure [one function of a running service](docs/guides/services.md), call by call. For scripts, a [memory guard](docs/advanced/memory-guard.md) can stop a run when memory pressure rises.
 
 ### Try it on the example
 
@@ -120,7 +120,7 @@ It is not on the Marketplace yet, so build it from a clone. You need Node.js 22 
 node scripts/install-local.js
 ```
 
-On Windows, follow [Build and install](docs/technical-document.md#12-build-and-install).
+On Windows, follow [Build and install](docs/contributing/extension.md).
 
 1. Reload VS Code and open your project folder.
 2. Open a `.py` file. Warnings appear as you type.
@@ -148,7 +148,7 @@ A `.memory-guardian.json` file in your project sets the level of each rule, and 
 }
 ```
 
-The [project policy guide](docs/08-project-policy.md) has the full format, a CI job and a pre-commit hook.
+See the [project policy format](docs/08-project-policy.md) and [CI and pre-commit examples](docs/guides/ci.md).
 
 ## How it works
 
@@ -178,16 +178,20 @@ The [technical document](docs/technical-document.md) explains each part in depth
 | **CPython only** | Not tested on PyPy or other interpreters |
 | **Tested platforms** | PMG is written for Linux, macOS and Windows, but automatic tests currently run on Linux only |
 
-The [full list](docs/technical-document.md#limits) has the details.
+The [full list](docs/concepts/accuracy.md#limits) has the details.
 
 ## Documentation
 
+Start with the [documentation home](docs/index.md) or [preview the searchable site locally](docs/contributing/documentation.md).
+
 | Document | Read it to |
 | --- | --- |
-| [User guide](docs/user-guide.md) | Use the report, the settings, containers and the profiler options |
-| [Rules](docs/06-rules.md) | Look up a warning |
-| [Project policy](docs/08-project-policy.md) | Set rule levels, and run PMG in CI |
-| [Technical document](docs/technical-document.md) | Learn how PMG measures, how far to trust it, and how to build it |
+| [Tutorial](docs/tutorial/check.md) | Follow a warning through to a measured change |
+| [User guide](docs/user-guide.md) | Profile scripts, interpret reports and work in containers |
+| [Command reference](docs/reference/cli/index.md) | Find flags, defaults and exit codes |
+| [Rules](docs/06-rules.md) | Look up a warning and compare alternatives |
+| [Project policy](docs/08-project-policy.md) | Set rule levels and define your own checks |
+| [Technical guide](docs/technical-document.md) | Understand measurements, limits and development workflows |
 | [Changelog](CHANGELOG.md) | See what changed |
 
 ## Development
@@ -200,7 +204,7 @@ npm run vendor:python
 npm test
 ```
 
-See [Development](docs/technical-document.md#10-development) for the project layout and the tests.
+See [Development](docs/contributing/development.md) for the project layout and the tests.
 
 ## License
 

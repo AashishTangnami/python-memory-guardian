@@ -1,6 +1,6 @@
 # Static analysis rules
 
-Python Memory Guardian checks Python source as you type and reports memory, CPU, I/O and concurrency patterns that cost more than they appear to. This page lists every rule. For how the analysis works, see the [technical description](technical-document.md#2-static-analysis); for adding or changing a rule, see [developer setup](technical-document.md#change-a-static-rule).
+Choose a code in the [rule index](#rules) to see a reported example, an alternative and the conditions to check before changing your code. Search for a code with the search box or enter `pmg explain CODE` in a terminal. For implementation details, see [static analysis](concepts/static-analysis.md) and [how to change a rule](contributing/changes.md).
 
 ## Reading a warning
 
@@ -12,7 +12,7 @@ Repo › `lookup` — ⚠️ Memory Swell: an unbounded cache …
 handler() — ⚠️ Single-Threaded Stall: time.sleep() blocks inside `async def` …
 ```
 
-A warning describes a likely cost or risk in one syntax pattern. It cannot know the input size, ownership across modules, or whether a growing collection is intentional. Profile a representative workload to see whether it costs anything in your program; a profile also raises or lowers its severity (see [using the extension](user-guide.md#how-a-profile-changes-warnings)).
+A warning describes a likely cost or risk in one syntax pattern. It cannot know the input size, ownership across modules, or whether a growing collection is intentional. Profile a representative workload to see whether it costs anything in your program; a profile also raises or lowers its severity (see [using the extension](guides/annotations.md#how-a-profile-changes-warnings)).
 
 To silence one finding, put `# memory-guardian: ignore` on its line:
 
@@ -26,48 +26,48 @@ A [project policy](08-project-policy.md) (`.memory-guardian.json`) can change th
 
 ## Rules
 
-The diagnostic code is the key in `src/python/memory_guardian/messages.json`. Both language servers (Python and Rust) report the same codes with the same text. On the command line, `pmg check` prints a one-line summary of each finding with the code in brackets, and `pmg explain CODE` prints the whole text of that rule ([check from the command line](08-project-policy.md#run-it)).
+The diagnostic code is the key in `src/python/memory_guardian/messages.json`. Both language servers (Python and Rust) report the same codes with the same text. On the command line, `pmg check` prints a one-line summary of each finding with the code in brackets, and `pmg explain CODE` prints the whole text of that rule ([check from the command line](reference/cli/check.md#run-it)).
 
-| Code | Severity | Fires on |
+| Code | Default | What to look for |
 |---|---|---|
-| `heap-inflation` | Warning | `fetchall()` materializes remaining rows. Cursor iteration, `fetchone()` and bounded `fetchmany()` do not trigger it. Quiet when the text of the query shows that the result is small: it ends in `LIMIT`, selects only `count`/`min`/`max`/`sum`/`avg`/`total` without `GROUP BY`, or reads a schema (`PRAGMA`, `sqlite_master`, `information_schema`, `pg_catalog`). The query is the one in `execute(...).fetchall()`, or every `execute` on the same object before it or in a loop around it; a name counts when it has one value. It is reported when the object gets its value from something else, or is handed to another call after the query |
-| `pointer-chasing` | Warning | pandas loaders, `Series` or `DataFrame` with explicit `dtype=object`, `dtype="object"` or an object entry in a dtype mapping, however aliased. Imports, unknown input dtypes and explicit numeric dtypes do not trigger it |
-| `cyclic-reference` | Info | back-pointer classes instantiated in loops |
-| `gc-cycle-risk` | Info | class with a back reference and `__del__` |
-| `ram-fragmentation.append` | Warning | `rows.append({...})` / tuple / list per iteration of a loop whose items come from a stream: a file, `sys.stdin`, a CSV reader, a query result or cursor, `iterrows`/`itertuples`, or a `while` that reads one row at a time. A name ending in `cursor`, `cur` or `reader` counts as one. Loops over other collections are not reported, and neither is a list that is started again or cleared inside the stream loop, such as a batch |
-| `ram-fragmentation.no-slots` | Info | class without `__slots__` instantiated in a loop. Exceptions, Enums, NamedTuples, `dataclass(slots=True)`, and classes with explicit `setattr(self, ...)` or `self.__dict__` use are exempt. Reported once for each class, at the first use in the file that no comment silences; with a fresh profile the editor shows it at the [hottest use](user-guide.md#how-a-profile-changes-warnings) |
-| `text-inflation.concat` | Warning, or Info | `s += "..."` on a str inside a loop (bytes excluded). Info when `s` is a function's own local that no nested scope uses and nothing in the loop keeps a second reference to: CPython can then usually append in place. Attributes, items, globals, module level and closures are a warning, as each `+=` copies them. Quiet when `s` starts again on each pass: it is the loop variable or a part of it, or an earlier statement on the way to the `+=` assigns it a new value (an `if` counts when every branch assigns or leaves). Reported once for each string and outermost loop; with a fresh profile the editor shows it at the [hottest `+=`](user-guide.md#how-a-profile-changes-warnings) |
-| `text-inflation.whole-file` | Warning | `f.read().split()` / `.splitlines()`, `f.readlines()` |
-| `memory-swell.list-arg` | Warning | `sum/any/all/min/max([...])` |
-| `memory-swell.list-copy` | Warning | `for x in list(...)`, or over a list comprehension. Quiet when the loop needs the copy of a collection that exists, also one read through `[...]`, `.items()`, `enumerate` or `filter`: the loop changes it, passes it to a call, or yields or awaits, or the collection is shared (an attribute, a name from outside the function or one that a nested function uses) and the loop calls something other than `len`, `print`, `str` and the like. For a method result such as `list(graph.nodes())`, only a change of the object counts |
-| `memory-swell.list-once` | Info | `rows = list(gen())` or `rows = [...]`, then `rows` used once, only to iterate it: a `for` loop, a comprehension, `sum`/`any`/`all`/`min`/`max`/`iter`/`enumerate`/`zip`, or a function in the same file that only iterates that argument. Quiet when the list is used again, indexed, sliced, measured, rebound, or used inside a nested function. Also quiet when a generator would not work in its place: the use is outside the block that builds the list (`with`, `try`, a branch), it runs again (in a loop or a comprehension), the list awaits or starts work (`submit`, `create_task`), `all`/`any` would skip calls, or something it is built from changes before it has been read. Unless the list comes from its own source (`range`, a file, a CSV reader, a generator function of the file) and its element calls nothing, any other call, `await` or `yield` up to the end of the use counts as a possible change |
-| `memory-swell.method-cache` | Warning | `@cache` / `lru_cache(maxsize=None)` on a method |
-| `memory-swell.unbounded-cache` | Info | the same on a plain function, or the cache built by a call: `functools.cache(g)`, `lru_cache(maxsize=None)(g)`, `lru_cache(None)` (including `self.f = lru_cache(None)(self.m)`). A bounded `lru_cache`, `lru_cache(g)` and `lru_cache()` are fine; a `maxsize` held in a variable or a large literal is not checked |
-| `memory-swell.deepcopy-loop` | Warning | `copy.deepcopy(...)` inside a loop |
-| `memory-swell.recompile-loop` | Info | `re.compile("literal")` inside a loop |
-| `memory-swell.setdefault-loop` | Info | bare `d.setdefault(key, [])` inside a loop; creates a default list each time |
-| `memory-swell.list-extend-loop` | Info | `items.extend([x for ...])` inside an outer loop |
-| `memory-swell.concat-loop` | Warning | inside a loop, a name rebuilt from itself: `df = pandas.concat([df, part])`, `arr = numpy.append(arr, x)`, or `numpy.concatenate` / `vstack` / `hstack` with the assigned name among the pieces (details below) |
-| `memory-swell.unbounded-queue` | Info | `queue.Queue()`, `LifoQueue`, `PriorityQueue`, their `asyncio` versions, `multiprocessing.Queue` or `JoinableQueue` created with no `maxsize`, or with a literal `0` (details below) |
-| `memory-swell.spark-to-pandas` | Warning | Spark `df.toPandas()`, which collects every row into the driver. `df.limit(n).toPandas()` does not trigger it |
-| `memory-swell.to-dict-records` | Info | `df.to_dict("records")` or `to_dict(orient="records")`: one dict per row |
-| `memory-swell.module-growth` | Info | an empty list, dict, set, `deque`, `OrderedDict` or `defaultdict` bound once at module level, that a function adds to while nothing in the file removes from it (details below) |
-| `memory-swell.mutable-default` | Warning | a `[]`, `{}`, `set()`, `list()` or `dict()` default value that the function adds to (details below) |
-| `memory-swell.fork-start-method` | Info | `multiprocessing.set_start_method("fork")` or `multiprocessing.get_context("fork")` with the method as a string literal (details below) |
-| `text-inflation.whole-object` | Info | `.readall()` (except `self.readall()`), and `["Body"].read()` on a boto3 object: the whole stored object in memory at once |
-| `task-retention.asyncio-task` | Warning | bare `asyncio.create_task(...)` whose result is discarded |
-| `frame-retention.stored-exception` | Info | inside `except ... as e`, the exception stored where it outlives the block: `obj.attr = e`, `obj[key] = e`, or `obj.append(e)` / `appendleft` / `add`, also as a direct element of a tuple or list (details below) |
-| `resource-leak.file-handle` | Warning | `open(...)`, `io.open(...)`, or `Path(...).open()` without a visible `with` or `close()`. Quiet when the handle leaves the code that opened it: returned, yielded, passed directly to a call (not as `stdin`, `stdout` or `stderr`, of which a child process gets its own copy), stored in an object or container, or given to a wrapper class (`TextIOWrapper(f)`, `closing(f)`) that is itself returned, stored or closed. A handle that a function such as `json.load(f)` only reads is still reported |
-| `single-thread-stall.async-blocking` | Warning | `time.sleep`, `requests.*`, `subprocess.*`, `urlopen` inside `async def` |
-| `single-thread-stall.list-membership` | Warning | `x in some_list` inside a loop. Quiet for a list of at most 10 constants written in the code that is only read (`in`, a loop over it, an index, `len` and the like) |
-| `single-thread-stall.cpu-thread` | Info | CPU-bound function handed to a thread (below) |
-| `cpu-bound.pandas-iterrows` | Warning | `df.iterrows()`. `itertuples()` does not trigger it |
-| `cpu-bound.pandas-apply-rows` | Warning | `df.apply(f, axis=1)` or `axis="columns"`: a Python call per row. `apply` on columns does not trigger it |
-| `cpu-bound.polars-map-elements` | Warning | Polars `map_elements(...)`: a Python call per value |
-| `cpu-bound.spark-python-udf` | Warning | `pyspark.sql.functions.udf`, called or used as a decorator. `pandas_udf` does not trigger it |
-| `cpu-bound.strptime-loop` | Info | `datetime.strptime(...)` inside a loop or comprehension |
-| `io-wait.http-no-timeout` | Warning | `requests.get`, `post`, `put`, `patch`, `delete`, `head`, `options` or `request` without `timeout=`. A call that passes `**kwargs` does not trigger it, and `httpx` has a default timeout |
-| `io-wait.client-in-loop` | Warning | `create_engine`, `boto3.client`, `boto3.resource`, `requests.Session`, `httpx.Client`, `httpx.AsyncClient`, `pymongo.MongoClient` or Azure `BlobServiceClient` created inside a loop |
+| [`heap-inflation`](reference/rules/heap-inflation.md) | Warning | Fetching all database rows |
+| [`pointer-chasing`](reference/rules/pointer-chasing.md) | Warning | Object columns in pandas |
+| [`cyclic-reference`](reference/rules/cyclic-reference.md) | Info | Back references in a loop |
+| [`gc-cycle-risk`](reference/rules/gc-cycle-risk.md) | Info | Cycles with finalizers |
+| [`ram-fragmentation.append`](reference/rules/ram-fragmentation.append.md) | Warning | A new container for every row |
+| [`ram-fragmentation.no-slots`](reference/rules/ram-fragmentation.no-slots.md) | Info | Per-instance attribute storage |
+| [`text-inflation.concat`](reference/rules/text-inflation.concat.md) | Warning, or Info | Repeated string concatenation |
+| [`text-inflation.whole-file`](reference/rules/text-inflation.whole-file.md) | Warning | Reading every line at once |
+| [`text-inflation.whole-object`](reference/rules/text-inflation.whole-object.md) | Info | Reading a whole stored object |
+| [`memory-swell.list-arg`](reference/rules/memory-swell.list-arg.md) | Warning | A list passed to a reduction |
+| [`memory-swell.list-copy`](reference/rules/memory-swell.list-copy.md) | Warning | Copying a collection to iterate |
+| [`memory-swell.list-once`](reference/rules/memory-swell.list-once.md) | Info | Lists consumed once |
+| [`memory-swell.method-cache`](reference/rules/memory-swell.method-cache.md) | Warning | A cache that retains instances |
+| [`memory-swell.unbounded-cache`](reference/rules/memory-swell.unbounded-cache.md) | Info | A cache without an eviction limit |
+| [`memory-swell.deepcopy-loop`](reference/rules/memory-swell.deepcopy-loop.md) | Warning | Deep copies in a loop |
+| [`memory-swell.recompile-loop`](reference/rules/memory-swell.recompile-loop.md) | Info | Repeated regular expression setup |
+| [`memory-swell.setdefault-loop`](reference/rules/memory-swell.setdefault-loop.md) | Info | Unused default lists |
+| [`memory-swell.list-extend-loop`](reference/rules/memory-swell.list-extend-loop.md) | Info | Temporary lists passed to extend |
+| [`memory-swell.concat-loop`](reference/rules/memory-swell.concat-loop.md) | Warning | Rebuilding a table on every iteration |
+| [`memory-swell.unbounded-queue`](reference/rules/memory-swell.unbounded-queue.md) | Info | Queues without backpressure |
+| [`memory-swell.fork-start-method`](reference/rules/memory-swell.fork-start-method.md) | Info | Forking a large Python process |
+| [`memory-swell.spark-to-pandas`](reference/rules/memory-swell.spark-to-pandas.md) | Warning | Collecting a Spark table on the driver |
+| [`memory-swell.to-dict-records`](reference/rules/memory-swell.to-dict-records.md) | Info | Building a dictionary per record |
+| [`memory-swell.module-growth`](reference/rules/memory-swell.module-growth.md) | Info | Process-wide collections that grow |
+| [`memory-swell.mutable-default`](reference/rules/memory-swell.mutable-default.md) | Warning | Mutable defaults shared across calls |
+| [`resource-leak.file-handle`](reference/rules/resource-leak.file-handle.md) | Warning | File handles without visible cleanup |
+| [`task-retention.asyncio-task`](reference/rules/task-retention.asyncio-task.md) | Warning | Discarded background tasks |
+| [`frame-retention.stored-exception`](reference/rules/frame-retention.stored-exception.md) | Info | Exceptions that retain stack frames |
+| [`single-thread-stall.async-blocking`](reference/rules/single-thread-stall.async-blocking.md) | Warning | Blocking an event loop |
+| [`single-thread-stall.list-membership`](reference/rules/single-thread-stall.list-membership.md) | Warning | Repeated list membership tests |
+| [`single-thread-stall.cpu-thread`](reference/rules/single-thread-stall.cpu-thread.md) | Info | Python loops in worker threads |
+| [`cpu-bound.pandas-iterrows`](reference/rules/cpu-bound.pandas-iterrows.md) | Warning | Iterating over pandas rows |
+| [`cpu-bound.pandas-apply-rows`](reference/rules/cpu-bound.pandas-apply-rows.md) | Warning | Row-wise pandas apply |
+| [`cpu-bound.polars-map-elements`](reference/rules/cpu-bound.polars-map-elements.md) | Warning | Python callbacks in Polars |
+| [`cpu-bound.spark-python-udf`](reference/rules/cpu-bound.spark-python-udf.md) | Warning | Python UDFs in Spark |
+| [`cpu-bound.strptime-loop`](reference/rules/cpu-bound.strptime-loop.md) | Info | Parsing timestamps in a loop |
+| [`io-wait.http-no-timeout`](reference/rules/io-wait.http-no-timeout.md) | Warning | HTTP requests without a timeout |
+| [`io-wait.client-in-loop`](reference/rules/io-wait.client-in-loop.md) | Warning | Recreating clients inside a loop |
 
 These rules follow the [functools](https://docs.python.org/3/library/functools.html), [copy](https://docs.python.org/3/library/copy.html), [re](https://docs.python.org/3/library/re.html), [asyncio task](https://docs.python.org/3/library/asyncio-task.html), and [gc](https://docs.python.org/3/library/gc.html) documentation. The regex rule is limited to literal `re.compile` calls: Python already caches recent patterns passed to `re.match` and related functions. Ordinary `setdefault` grouping, `list.append`/`extend`, and a `__del__` method alone are not treated as leaks; the added rules require a specific extra allocation or back reference. Modern Python generally collects cycles with finalizers, so `gc-cycle-risk` describes delayed cleanup rather than an inevitable leak.
 
@@ -89,53 +89,15 @@ The table is `RULE_TRAITS` in `src/python/memory_guardian/rules/tables.py`, mirr
 
 ### What the newer rules report, and what they leave alone
 
-Each rule reports one pattern with a known cost. Where the source does not show enough to decide, the rule stays quiet.
-
-**`frame-retention.stored-exception`.** An exception keeps its traceback, and the traceback keeps every frame the error passed through, with their local variables. The language reference gives this as the reason Python deletes the `as` name at the end of the `except` block. A stored exception therefore keeps those objects alive: in `tests/fixtures/static-acceptance/stored_exception_positive.py`, 1,000 stored exceptions hold 2.6 MB (each frame has one 2,000-byte local), and storing `str(exc)` instead holds 57 KB.
-
-- Reported: the name stored in an attribute, in a subscript, or with `append`, `appendleft` or `add`, alone or as a direct element of a tuple or list (`errors.append((row, exc))`).
-- Quiet: a local name (`last = exc`), `raise ... from exc`, `return exc`, anything derived from the exception (`str(exc)`, `exc.args`, `exc.with_traceback(None)`), a handler that rebinds the name, and a use inside a nested function, lambda or class.
-- Not checked: `queue.put(exc)` and `future.set_exception(exc)` (a hand-over, usually short), a keyword argument such as `Result(error=exc)`, a chained or annotated assignment, `sys.exc_info()`, and an outer handler's exception stored from inside a nested `except ... as` block. Each nested `except ... as` block is searched only for its own name, so analysis time does not grow with nesting.
-- It can report an exception that is stored only briefly, for example a field that a `finally` block clears. The rule cannot see how long the holder lives, so it is an Info. It can also report a name that only a nested `except ... as` block rebinds, because that block is not searched.
-
-**`memory-swell.unbounded-queue`.** `maxsize` defaults to `0`, which means no limit, for the `queue`, `asyncio` and `multiprocessing` queues. `put()` then never waits, so a producer that is faster than its consumers fills memory.
-
-- Quiet: any other `maxsize`, including a variable, `*args` or `**kwargs`, because the size is unknown; a negative literal (also unbounded, not checked); and `queue.SimpleQueue`, which is unbounded by design.
-- It reports every such queue, including one that only ever holds a few items. That case is fine, and the message says so.
-
-**`memory-swell.fork-start-method`.** A forked worker shares the parent's pages until one side writes to them. CPython writes an object's reference count into the object, so the pages that hold shared Python objects are copied as workers use them. Since Python 3.14, `fork` is not the default start method on any platform.
-
-- Quiet: `"spawn"`, `"forkserver"`, no argument, and a method held in a variable.
-- Not checked: code that depends on the platform default, and how much data the workers inherit. Neither is visible in the source.
-
-**`memory-swell.concat-loop`.** `pandas.concat` and `numpy.append` return a new object and copy their inputs. When the result replaces one of the inputs on every iteration, the copying grows with the square of the final size. The pandas documentation says to build a list and concatenate once. Measured with pandas 2.3 on 2,000 chunks of 1,000 rows: 10.8 s in the loop, 0.5 s with one `concat`.
-
-- Reported: only when the assigned name (a plain name or an attribute such as `self.df`) is itself one of the pieces, inside a loop.
-- Quiet: `pandas.concat(parts)` after the loop, a result assigned to a different name, `polars.concat` and `pyarrow.concat_tables` (they do not have to copy), and the call outside a loop.
-- Not checked: a result that is changed before it is assigned (`df = pandas.concat([df, part]).reset_index()`), keyword pieces (`objs=[...]`), a subscript target, and a chained or annotated assignment.
+For detection limits and examples, see [stored exceptions](reference/rules/frame-retention.stored-exception.md), [queues](reference/rules/memory-swell.unbounded-queue.md), [fork](reference/rules/memory-swell.fork-start-method.md) and [repeated concatenation](reference/rules/memory-swell.concat-loop.md).
 
 ### Performance and data-engineering rules
 
 These rules report work done one Python object at a time where the library offers a faster form (`cpu-bound`), time spent waiting on the network or on new connections (`io-wait`), and data pulled into memory as a whole. They match calls by name after import aliases are resolved, in one file; they do not know the size of the data.
 
-**`cpu-bound.*`.** `iterrows()`, `apply(..., axis=1)`, Polars `map_elements()` and a Spark Python `udf` all call Python code once per row or value. The pattern is exact by name, so a report is the real method; whether it matters depends on the number of rows. `strptime` is implemented in Python, so it is reported only inside a loop or comprehension.
+**`cpu-bound.*`.** `iterrows()`, `apply(..., axis=1)`, Polars `map_elements()` and a Spark Python `udf` all call Python code once per row or value. A matching method name may belong to another library. Check the receiver and the number of rows. `strptime` is implemented in Python, so it is reported only inside a loop or comprehension.
 
 - Quiet: `itertuples()`, `apply` without `axis=1` (also `axis=True`, which is a bool), `map_batches()`, `pandas_udf`, and `strptime` outside a loop.
-
-**`io-wait.http-no-timeout`.** `requests` waits for ever when no timeout is given, and the requests documentation says that nearly all production code should set one. The rule replaces a declared policy rule for the same purpose.
-
-- Quiet: a call with `timeout=` (any value), a call that passes `**kwargs` (it may pass `timeout`), `httpx` (5-second default), and a method on a session object, whose type the analysis does not know.
-
-**`io-wait.client-in-loop`.** A client or engine created inside a loop opens new connections on every iteration. Only the loop form is reported: a factory function that creates and returns an engine is normal.
-
-**`memory-swell.module-growth`.** In a web server, a worker or a warm serverless instance, a module-level container lives as long as the process. The rule reports one that starts empty, is bound once at module level, and that a function adds to (`append`, `add`, `update`, `extend`, `setdefault`, `insert`, or `name[key] = value`). Its related location is the first place a function adds to it.
-
-- Quiet: a container that anything in the file takes from (`pop`, `popitem`, `popleft`, `clear`, `remove`, `discard`, `del name[key]`), one that a function declares `global` and rebinds, one that starts with items, one bound twice at module level, `deque(maxlen=...)`, a name that the function binds locally, and additions made only at import time (outside any function).
-- It cannot tell a registry with a fixed set of keys, which is fine, from a store that grows per request. That is why it is an Info. On the standard library it reported 41 such containers, mostly caches keyed by type and registries.
-
-**`memory-swell.mutable-default`.** A default value is created once, when `def` runs. When the function adds to it, every call that uses the default shares the same, growing object. The idiom `def f(x, cache={})` is a deliberate cache of this kind and is reported too, because it never shrinks.
-
-- Quiet: a default that is only read, a parameter that the function rebinds (`acc = list(acc)`), `None` defaults, and lambdas.
 
 **`text-inflation.whole-object` and `memory-swell.to-dict-records`, `memory-swell.spark-to-pandas`.** Each loads a whole data set into Python objects at once: a stored object as one `bytes` value, a DataFrame as one dict per row, a Spark DataFrame in the driver. They are Info, except `toPandas()`, which is a common cause of driver out-of-memory errors.
 
@@ -143,7 +105,7 @@ These rules report work done one Python object at a time where the library offer
 
 Structure warnings are static candidates. They do not measure target object counts, allocation volume, traversal time or hardware cache misses. Sized messages quote synthetic interpreter probes; those sizes do not describe the target query or class. The object-dtype rule requires explicit dtype evidence because a pandas import or loader can produce compact numeric or extension arrays. It does not infer dtypes from a file or follow subsequent dtype changes across modules.
 
-Every LSP diagnostic includes `data` metadata (`schema_version` 2) with its category, severity, `status="potential"`, `confidence="static"`, source-span syntax evidence, and two values that severity alone used to carry: `evidence.strength` and `fix_safety` (see [Evidence strength and fix safety](#evidence-strength-and-fix-safety)). Workload, measured impact and trace artifact are `null` with explicit `unavailable` markers. Static analysis cannot provide runtime evidence from an editor buffer. Both backends use the same metadata contract, and parity tests compare it as well as the message and source range.
+Every LSP diagnostic includes `data` metadata (`schema_version` 3) with its category, severity, `status="potential"`, `confidence="static"`, source-span syntax evidence, and two ratings: `evidence.strength` and `fix_safety` (see [Evidence strength and fix safety](#evidence-strength-and-fix-safety)). Workload, measured impact and trace artifact are `null` with explicit `unavailable` markers. Static analysis cannot provide runtime evidence from an editor buffer. Both backends use the same metadata contract, and parity tests compare it as well as the message and source range.
 
 A cursor creates Python row objects as it advances, but iteration alone does not retain the whole result. The eager-result warning therefore applies to `fetchall()` only. Cursor iteration or bounded `fetchmany()` is a compatible alternative only when one-pass access meets the program's contract.
 
