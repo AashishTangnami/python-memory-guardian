@@ -18,7 +18,7 @@ Use this map to trace a feature from its trigger to its result, implementation a
 | How host and container paths connect | [Container execution](#container-execution) |
 | How resources reach the installed extension | [Build and packaging](#build-and-packaging) |
 | What the pip package holds and what the `pmg` command starts | [The Python package and the `pmg` command](#the-python-package-and-the-pmg-command) |
-| How the local documentation site is built and checked | [Documentation site](#documentation-site) |
+| How the documentation site is built, checked and published | [Documentation site](#documentation-site) |
 | What `npm run dev` sets up, builds and watches | [Development mode](#development-mode) |
 | Which components must change together | [Shared contracts and coordinated changes](#shared-contracts-and-coordinated-changes) |
 
@@ -1001,15 +1001,16 @@ The Python sources of the extension also build a pip package, `python-memory-gua
 
 #### Documentation site
 
-**Trigger:** `mkdocs serve` for a local preview or `mkdocs build --strict` for static output. **Result:** a searchable reference, guides and examples independent of the VSIX and Python wheel. [Preview instructions](contributing/documentation.md).
+Use `mkdocs serve` for a local preview or `mkdocs build --strict` for static output. A push to `main` publishes the checked site to GitHub Pages independently of the VSIX and Python wheel. See the [preview and publishing instructions](contributing/documentation.md).
 
 | Responsibility | Files and symbols |
 |---|---|
 | Set navigation, Markdown handling, search, theme and exclusions | [mkdocs.yml](../mkdocs.yml), [documentation dependencies](../requirements-docs.txt) and [site styles](stylesheets/site.css) |
 | Reuse the changelog and icon, resolve repository links | [docs_site.py](../scripts/docs_site.py), `on_files` and `on_page_markdown` |
 | Check example diagnostics, policies, command coverage and extension settings | [check_docs.py](../scripts/check_docs.py) reads the Markdown against the Python analyzer, CLI and [manifest](../package.json) |
+| Build and publish the site | [validate.yml](../.github/workflows/validate.yml) sets `PMG_DOCS_SITE_URL` from Pages on pushes to `main`. The `documentation` job uploads `.validation/docs-site/` and `publish-documentation` deploys that artifact to the `github-pages` environment. |
 
-**Tests:** the `documentation` job in [validate.yml](../.github/workflows/validate.yml) runs the example checks and a strict build. Invalid site links and missing repository targets fail the build. Local plans and notes stay outside the site.
+The `documentation` job checks examples, runs a strict build and verifies that the site has a nonempty `index.html`. Invalid site links and missing repository targets fail the build. Pull requests and manual runs skip upload and deployment. Local plans and notes stay outside the site.
 
 ## Developer reference
 

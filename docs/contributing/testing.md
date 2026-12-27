@@ -71,7 +71,7 @@ A failing check in `profiler_test.py` stops the later JavaScript tests, because 
 
 ## Lint and CI jobs
 
-The separate [documentation job](documentation.md#check-a-change) runs `python scripts/check_docs.py` and builds the site with `mkdocs build --strict` on Python 3.13. It requires no extension build.
+The separate [documentation job](documentation.md#check-a-change) runs `python scripts/check_docs.py` and builds the site with `mkdocs build --strict` on Python 3.13. It requires no extension build. On pushes to `main`, [Publish documentation](documentation.md#publish-to-github-pages) depends only on this job and can finish while runtime tests are still running.
 
 Install `requirements-quality.txt` and npm development dependencies, then run
 `npm run lint`. It checks source layout and JSON syntax, TypeScript types,

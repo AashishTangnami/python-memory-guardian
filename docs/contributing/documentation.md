@@ -17,7 +17,18 @@ python scripts/check_docs.py
 uv run --no-project --with-requirements requirements-docs.txt mkdocs build --strict
 ```
 
-The first command checks the tutorial, CLI, editor settings and rule examples against the checkout. The strict build checks navigation, images, links, anchors and unmatched code fences. The result goes to `.validation/docs-site/`. Serve that directory with `python -m http.server 8000 --bind 127.0.0.1 --directory .validation/docs-site` to test the static files. The build and validation job do not deploy the site.
+The first command checks the tutorial, CLI, editor settings and rule examples against the checkout. The strict build checks navigation, images, links, anchors and unmatched code fences. The result goes to `.validation/docs-site/`. Serve that directory with `python -m http.server 8000 --bind 127.0.0.1 --directory .validation/docs-site` to test the static files.
+
+## Publish to GitHub Pages
+
+1. In the repository, open [Settings → Pages](https://github.com/AashishTangnami/python-memory-guardian/settings/pages). Under **Build and deployment**, set **Source** to **GitHub Actions**. Do this once.
+2. Merge the change into `main`. Pull requests and manual **Validate** runs check the site and skip publication.
+3. Open [Actions → Validate](https://github.com/AashishTangnami/python-memory-guardian/actions/workflows/validate.yml) and select the push to `main`. The **documentation** job reads the Pages URL, builds the site and checks that `index.html` is present and nonempty. It uploads the contents of `.validation/docs-site/` as the `github-pages` artifact.
+4. When **Publish documentation** succeeds, open the deployment URL from the run. Check the home page and follow a link to a guide.
+
+If the URL returns 404, check the latest push to `main` for a successful **Publish documentation** job. If the job is absent, check that [the workflow](../../.github/workflows/validate.yml) on that commit includes it. If the job failed, review the deployment log and the Pages source, then rerun the failed workflow after correcting the issue.
+
+The build uses `PMG_DOCS_SITE_URL` from GitHub Pages for the project path and canonical links. Leave it unset for local previews at `/`.
 
 ## Choose the right page
 
