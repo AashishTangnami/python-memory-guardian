@@ -100,8 +100,10 @@ if SAMPLED:
     else:
         print(f"SKIP L7, L12, L16 GIL split (timer overshoot {p['sleep_overhead_s'] * 1000:.0f} ms is above "
               f"4 switch intervals; the split cannot be measured on this host)")
-    check(f"L19 time.sleep(0.8) -> system ~{wall['waiting']:.2f} s measured",
-          dominant(f["19"]) == "system" and abs(f["19"]["system_s"] - wall["waiting"]) < 0.1)
+    l19 = f["19"]
+    check(f"L19 time.sleep(0.8) -> system ~{wall['waiting']:.2f} s measured "
+          f"(python {l19['python_s']:.2f}, native {l19['native_s']:.2f}, system {l19['system_s']:.2f})",
+          dominant(l19) == "system" and abs(l19["system_s"] - wall["waiting"]) < 0.1)
     check(f"L25 12 x sleep(0.25) -> system ~{wall['leaky']:.2f} s measured", abs(f["25"]["system_s"] - wall["leaky"]) < 0.2)
     fn = {v["name"]: v for v in next(iter(p["functions"].values())).values()}
     check("fast memory has no invented per-function attribution", 'rss_growth_mb' not in fn['temporary'])

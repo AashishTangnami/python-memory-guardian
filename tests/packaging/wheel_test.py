@@ -99,11 +99,12 @@ def check_contents(wheel):
     page = metadata.split('\n\n', 1)[1] if '\n\n' in metadata else ''
     targets = re.findall(r'\]\(([^)\s]+)\)', page)
     relative = [target for target in targets if not re.match(r'https?://|mailto:|#', target)]
-    tagged = [target for target in targets if target.startswith(f'{REPOSITORY}/blob/v{VERSION}/')]
+    raw = f'https://raw.githubusercontent.com/AashishTangnami/python-memory-guardian/v{VERSION}/'
+    tagged = [target for target in targets if target.startswith((f'{REPOSITORY}/blob/v{VERSION}/', raw))]
     written = re.findall(r'\]\((?!https?://|mailto:|#)([^)\s]+)\)', (ROOT / 'README.md').read_text(encoding='utf-8'))
-    check(values('Description-Content-Type') == ['text/markdown'] and page.startswith('# Python Memory Guardian')
+    check(values('Description-Content-Type') == ['text/markdown'] and '\n# Python Memory Guardian\n' in page
           and not relative and len(tagged) == len(written) > 0 and '$HFPR' not in page,
-          f'the page for PyPI is README.md, with its {len(written)} links into the repository made absolute at the tag v{VERSION}',
+          f'the page for PyPI is README.md, with its {len(written)} links and images into the repository made absolute at the tag v{VERSION}',
           f'still relative: {relative[:5]}; at the tag: {len(tagged)} of {len(written)}')
 
 

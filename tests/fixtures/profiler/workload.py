@@ -32,6 +32,7 @@ if __name__ == "__main__":
     python_loop()
     native_releases_gil(b"x" * 20_000_000)
     native_holds_gil([random.random() for _ in range(1_500_000)])
+    time.sleep(0.05)  # sorted() blocks the sampler: its late sample lands here, not on L19
     t = time.perf_counter(); waiting(); WALL["waiting"] = time.perf_counter() - t
     t = time.perf_counter(); leaky(); WALL["leaky"] = time.perf_counter() - t
     temporary()
